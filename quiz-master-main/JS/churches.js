@@ -416,8 +416,7 @@
         const single = rk === SV || rk === FU || rk === SE;
         box.style.display = multi || single ? "" : "none";
         lbl.textContent = multi ? tr("مراحل الخدمة (واحدة أو أكتر)", "Service stages (one or more)")
-          : rk === SE ? tr("مرحلة السكرتارية (واحدة) — وممكن تحدد سنة بعينها", "Secretary stage (one) — optionally one year")
-          : tr("مرحلة الخدمة (واحدة فقط)", "Service stage (one only)");
+          : tr("مرحلة الخدمة (واحدة) — وممكن تحدد سنة بعينها (اختياري)", "Service stage (one) — optionally one year");
         const inputs = box.querySelectorAll("input[name=svc]");
         if (single) {
           let seen = false;
@@ -430,10 +429,10 @@
         if (!gradeSel) return;
         const rk = (ROLES[Number(roleSel.value)] || "").toLowerCase();
         const picked = box.querySelector("input[name=svc]:checked");
-        const n = rk === SE && picked ? gradesOf(Number(picked.value)) : 0;
+        const n = (rk === SE || rk === SV || rk === FU) && picked ? gradesOf(Number(picked.value)) : 0;
         if (!n) { gradeSel.style.display = "none"; gradeSel.value = ""; return; }
         const keep = gradeSel.value || gradeSel.dataset.init || "";
-        let h = `<option value="">${tr("كل السنين (المرحلة كلها)", "All years (whole stage)")}</option>`;
+        let h = `<option value="">${tr("كل السنين (المرحلة كلها) — اختياري", "All years (whole stage) — optional")}</option>`;
         for (let i = 1; i <= n; i++) h += `<option value="${i}" ${String(keep) === String(i) ? "selected" : ""}>${esc(stageLabel(Number(picked.value), i))}</option>`;
         gradeSel.innerHTML = h;
         gradeSel.dataset.init = "";
@@ -472,7 +471,7 @@
           vals.role = Number(form.elements.role.value);
           vals.stages = [AM, AS, SE, SV, FU].includes(rk) ? svc : [];
           const gs = form.elements.svcgrade;
-          vals.svcGrade = rk === SE && gs && gs.value ? Number(gs.value) : null;
+          vals.svcGrade = (rk === SE || rk === SV || rk === FU) && gs && gs.value ? Number(gs.value) : null;
           continue;
         }
         const v = String(form.elements[f.name].value || "").trim();
