@@ -1780,8 +1780,7 @@
       b.dataset.ic = "1";
       if (i < 1) return;
       b.title = t.slice(i + 1);
-      b.setAttribute("aria-label", t.slice(i + 1));
-      b.innerHTML = `<span>${esc(t.slice(0, i))}</span>`;
+      b.innerHTML = `<span class="ic">${esc(t.slice(0, i))}</span><span class="lb">${esc(t.slice(i + 1))}</span>`;
     });
   }
 

@@ -1177,3 +1177,11 @@ html[data-theme="dark"] .kc-locked, [data-theme="dark"] .kc-locked { border-colo
 .kc-ell { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kc-table td.kc-acts { width: 1%; white-space: nowrap; }
 .kc-table td.kc-acts .kc-mini[data-ic] { padding: 6px 9px; min-width: 34px; justify-content: center; margin: 2px; font-size: 14px; }
+
+/* أيقونة فوق + اسم الزرار تحتها */
+.kc-table td.kc-acts .kc-mini[data-ic] {
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  padding: 5px 8px; min-width: 52px; line-height: 1.1; vertical-align: top;
+}
+.kc-table td.kc-acts .kc-mini[data-ic] .ic { font-size: 15px; }
+.kc-table td.kc-acts .kc-mini[data-ic] .lb { font-size: 10.5px; font-weight: 700; white-space: nowrap; }
