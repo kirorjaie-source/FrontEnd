@@ -1167,3 +1167,13 @@ html[data-theme="dark"] .kc-locked, [data-theme="dark"] .kc-locked { border-colo
 .kc-table td.kc-acts .kc-mini { display: inline-flex; align-items: center; gap: 5px; margin: 2px 3px; padding: 7px 12px; font-size: 13px; }
 .kc-table td { padding-top: 12px; padding-bottom: 12px; }
 .kc-table td .kc-sub { display: block; margin-top: 2px; }
+
+/* ---- أقصر جدول: من غير سكرول أفقي ---- */
+.kc-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.kc-filters .kcx { width: auto; flex: 0 1 200px; min-width: 150px; }
+.kc-table td { white-space: normal; padding: 10px 10px; }
+.kc-table th { padding: 11px 10px; white-space: nowrap; }
+.kc-table td .kc-link, .kc-table td .kc-wa { white-space: nowrap; }
+.kc-ell { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kc-table td.kc-acts { width: 1%; white-space: nowrap; }
+.kc-table td.kc-acts .kc-mini[data-ic] { padding: 6px 9px; min-width: 34px; justify-content: center; margin: 2px; font-size: 14px; }

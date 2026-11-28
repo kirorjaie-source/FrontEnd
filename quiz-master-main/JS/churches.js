@@ -704,7 +704,7 @@
       </div>`;
     if (!S.members.length) return filters + empty("👥", tr("لا يوجد أعضاء.", "No members found."));
 
-    const rows = S.members.map((m, i) => {
+    const rows = S.members.map((m) => {
       const st = statusKey(m.status);
       const higher = !isAdmin() && !outranks(c, m.role); // مفيش تعديل على نفس الرتبة أو أعلى
       let acts = "";
@@ -721,19 +721,16 @@
       }
       if (can("roles", c) && st === "approved" && !higher && assignableRoles(c).length) acts += `<button class="kc-mini" data-act="set-role" data-m="${m.id}">🎖 ${tr("الدور", "Role")}</button>`;
       return `<tr>
-        <td>${i + 1}</td>
-        <td><b>${esc(m.fullName)}</b></td>
+        <td><b>${esc(m.fullName)}</b>${m.email ? `<div class="kc-sub kc-ell" title="${esc(m.email)}">${esc(m.email)}</div>` : ""}</td>
         <td>${phoneHTML(m.phone)}</td>
         <td>${m.phone ? waHTML(m.whatsAppPhone || m.phone) : "—"}</td>
-        <td>${esc(m.email || "—")}</td>
         <td>${esc(stageLabel(m.stage, m.grade))}${m.pendingStage != null ? `<div class="kc-sub">⇄ ${tr("طلب نقل إلى", "Move request to")} <b>${esc(stageLabel(m.pendingStage, m.pendingGrade))}</b></div>` : ""}</td>
         <td>${roleBadge(m.role)}${stagesText(m.serviceStages, m.serviceGrade) ? `<div class="kc-sub">${esc(stagesText(m.serviceStages, m.serviceGrade))}</div>` : ""}</td>
-        <td>${statusBadge(m.status)}</td>
-        <td>${esc(fmtDate(m.requestedAt))}</td>
+        <td>${statusBadge(m.status)}<div class="kc-sub">${esc(fmtDate(m.requestedAt))}</div></td>
         ${manage ? `<td class="kc-acts">${acts}</td>` : ""}
       </tr>`;
     }).join("");
-    return filters + table(["#", tr("الاسم", "Name"), tr("الموبايل", "Phone"), tr("واتساب", "WhatsApp"), tr("الإيميل", "Email"), tr("المرحلة", "Stage"), tr("الدور", "Role"), tr("الحالة", "Status"), tr("تاريخ الطلب", "Requested")].concat(manage ? [tr("إجراءات", "Actions")] : []), rows);
+    return filters + table([tr("الاسم / الإيميل", "Name / Email"), tr("الموبايل", "Phone"), tr("واتساب", "WhatsApp"), tr("المرحلة", "Stage"), tr("الدور", "Role"), tr("الحالة / التاريخ", "Status / Date")].concat(manage ? [tr("إجراءات", "Actions")] : []), rows);
   };
 
   // 3) الغياب اليومي
@@ -1776,7 +1773,20 @@
     dd._close = close;
   }
 
+  function compactActions() {
+    document.querySelectorAll("#kc-root .kc-table td.kc-acts .kc-mini:not([data-ic])").forEach((b) => {
+      const t = b.textContent.trim();
+      const i = t.indexOf(" ");
+      b.dataset.ic = "1";
+      if (i < 1) return;
+      b.title = t.slice(i + 1);
+      b.setAttribute("aria-label", t.slice(i + 1));
+      b.innerHTML = `<span>${esc(t.slice(0, i))}</span>`;
+    });
+  }
+
   function labelTables() {
+    compactActions();
     document.querySelectorAll("#kc-root .kc-table:not([data-lbl])").forEach((t) => {
       const heads = Array.from(t.querySelectorAll("thead th")).map((h) => h.textContent.trim());
       t.querySelectorAll("tbody tr").forEach((tr) => Array.from(tr.children).forEach((td, i) => { if (heads[i]) td.setAttribute("data-label", heads[i]); }));
