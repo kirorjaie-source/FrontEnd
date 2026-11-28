@@ -300,6 +300,23 @@
   }
 
   /* ---------------- Modal ---------------- */
+  function askConfirm(message, okLabel) {
+    return new Promise((resolve) => {
+      const old = $("kc-confirm"); if (old) old.remove();
+      const w = document.createElement("div");
+      w.className = "kc-modal"; w.id = "kc-confirm";
+      w.innerHTML = `<div class="kc-modal-box kc-confirm-box" role="alertdialog" aria-modal="true">
+        <div class="kc-form"><div class="kc-confirm-ico">⚠️</div><p class="kc-confirm-msg">${esc(message)}</p>
+        <div class="kc-actions"><button type="button" class="kc-btn danger" data-yes>${esc(okLabel || tr("نعم، احذف", "Yes, delete"))}</button><button type="button" class="kc-btn ghost" data-no>${tr("إلغاء", "Cancel")}</button></div></div></div>`;
+      const done = (v) => { w.remove(); document.removeEventListener("keydown", onKey, true); resolve(v); };
+      const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); done(false); } };
+      w.addEventListener("click", (e) => { if (e.target === w || e.target.closest("[data-no]")) done(false); else if (e.target.closest("[data-yes]")) done(true); });
+      document.addEventListener("keydown", onKey, true);
+      document.body.appendChild(w);
+      w.querySelector("[data-no]").focus();
+    });
+  }
+
   function closeModal() { const m = $("kc-modal"); if (m) m.remove(); }
 
   const CONTACT_TYPES = () => [
@@ -941,7 +958,7 @@
       <tr>
         <td>${i + 1}</td>
         <td><b>${esc(g.name)}</b></td>
-        <td>${esc(stageLabel(g.stage))}</td>
+        <td>${esc(stageLabel(g.stage, g.grade || 0))}</td>
         <td>${g.followUpServantName ? `🧑‍🏫 ${esc(g.followUpServantName)}` : `<span class="kc-badge warn">${tr("بدون خادم", "No servant")}</span>`}</td>
         <td><span class="kc-badge info">👥 ${g.membersCount}</span></td>
         <td class="kc-acts">
@@ -1156,6 +1173,12 @@
         .map((t) => ({ value: t.id, label: t.fullName })));
     const optsHTML = (opts, sel) => opts.map((o) => `<option value="${esc(o.value)}" ${String(o.value) === String(sel) ? "selected" : ""}>${esc(o.label)}</option>`).join("");
     const initServant = g && g.followUpServantMemberId != null ? g.followUpServantMemberId : "";
+    const gradeOpts = (stageV) => {
+      const n = stageV !== "" && stageV != null ? gradesOf(Number(stageV)) : 0;
+      const o = [{ value: "", label: tr("كل السنين (المرحلة كلها)", "All years (whole stage)") }];
+      for (let i = 1; i <= n; i++) o.push({ value: i, label: stageLabel(Number(stageV), i) });
+      return o;
+    };
     openModal({
       title: g ? tr("تعديل مجموعة", "Edit group") : tr("مجموعة جديدة", "New group"), sub: c.name,
       fields: [
@@ -1163,18 +1186,22 @@
           ? { name: "stage", label: tr("المرحلة", "Stage"), type: "stage", locked: true, noGrade: true, value: cur.v, grade: "" }
           : { name: "stage", label: tr("المرحلة", "Stage"), type: "select", required: true, value: cur ? cur.v : "",
               options: [{ value: "", label: tr("اختر المرحلة", "Select stage") }].concat(MAIN.map((s) => ({ value: s.v, label: isAr() ? s.ar : s.en }))) },
+        { name: "ggrade", label: tr("السنة (اختياري)", "Year (optional)"), type: "select", value: g && g.grade ? g.grade : "", options: gradeOpts(cur ? cur.v : "") },
         { name: "name", label: tr("اسم المجموعة", "Group name"), value: g ? g.name : "", required: true, maxlength: 80 },
         { name: "servant", label: tr("خادم الافتقاد المسؤول (من خدام المرحلة)", "Follow-up servant (from this stage)"), type: "select", value: initServant,
           options: servantOpts(cur ? cur.v : "") }
       ],
       onOpen: (form) => {
         const st = form.elements.stage, sv = form.elements.servant;
+        const gs = form.elements.ggrade;
         const fill = () => { const keep = sv.value || initServant; sv.innerHTML = optsHTML(servantOpts(st.value), keep); };
-        if (st.tagName === "SELECT") st.addEventListener("change", () => { sv.value = ""; fill(); });
+        const fillGrades = () => { const keep = gs.value; gs.innerHTML = optsHTML(gradeOpts(st.value), keep); };
+        if (st.tagName === "SELECT") st.addEventListener("change", () => { sv.value = ""; gs.value = ""; fill(); fillGrades(); });
         fill();
+        fillGrades();
       },
       onSubmit: async (v) => {
-        const body = JSON.stringify({ stage: Number(v.stage), name: v.name, followUpServantMemberId: v.servant ? Number(v.servant) : null });
+        const body = JSON.stringify({ stage: Number(v.stage), name: v.name, followUpServantMemberId: v.servant ? Number(v.servant) : null, grade: v.ggrade ? Number(v.ggrade) : null });
         if (g) await api(`/Churches/${c.id}/groups/${g.id}`, { method: "PUT", body });
         else await api(`/Churches/${c.id}/groups`, { method: "POST", body });
         say(tr("تم الحفظ ✓", "Saved ✓"));
@@ -1191,7 +1218,7 @@
       api(`/Churches/${c.id}/members?status=1&role=0${sv ? "&stage=" + sv : ""}`)
     ]);
     const inGroup = new Set((mine || []).map((x) => x.id));
-    const avail = (pool || []).filter((x) => !inGroup.has(x.id));
+    const avail = (pool || []).filter((x) => !inGroup.has(x.id) && (!g.grade || Number(x.grade) === Number(g.grade)));
     const html = `
       <div class="kc-gm">
         <h4>${tr("أعضاء المجموعة", "Group members")} (${(mine || []).length})</h4>
@@ -1200,7 +1227,7 @@
         ${avail.length ? `<ul class="kc-gm-list">${avail.map((m) => `<li><label class="kc-check"><input type="checkbox" value="${m.id}" data-gm-pick><span><b>${esc(m.fullName)}</b> <small>${esc(stageLabel(m.stage, m.grade))}</small></span></label>${m.followUpGroupId != null ? `<span class="kc-badge warn">${tr("في مجموعة أخرى", "In another group")}</span>` : ""}</li>`).join("")}</ul>
         <div class="kc-actions"><button type="button" class="kc-btn primary" data-gm-add>＋ ${tr("إضافة المحدّدين", "Add selected")}</button></div>` : `<div class="kc-sub">${tr("مفيش مخدومين متاحين في المرحلة دي.", "No available members in this stage.")}</div>`}
       </div>`;
-    openInfo({ title: g.name, sub: stageLabel(g.stage), html });
+    openInfo({ title: g.name, sub: stageLabel(g.stage, g.grade || 0), html });
     const modal = $("kc-modal");
     modal.addEventListener("click", async (e) => {
       const rm = e.target.closest("[data-gm-remove]");
@@ -1441,7 +1468,7 @@
       const c = current();
       const m = S.members.find((x) => String(x.id) === String(b.dataset.m));
       if (!m) return;
-      if (!confirm(tr(`حذف العضو «${m.fullName}» من الكنيسة نهائياً؟`, `Permanently remove "${m.fullName}" from this church?`))) return;
+      if (!(await askConfirm(tr(`حذف العضو «${m.fullName}» من الكنيسة نهائياً؟`, `Permanently remove "${m.fullName}" from this church?`)))) return;
       b.disabled = true;
       try {
         await api(`/Churches/${c.id}/members/${m.id}`, { method: "DELETE" });
@@ -1539,7 +1566,7 @@
     "del-group": async (b) => {
       const c = current();
       const g = S.groups.find((x) => String(x.id) === String(b.dataset.g));
-      if (!g || !confirm(tr(`حذف المجموعة «${g.name}»؟ (المخدومين هيفضلوا في الكنيسة)`, `Delete group "${g.name}"? (members stay in the church)`))) return;
+      if (!g || !(await askConfirm(tr(`حذف المجموعة «${g.name}»؟ (المخدومين هيفضلوا في الكنيسة)`, `Delete group "${g.name}"? (members stay in the church)`)))) return;
       await api(`/Churches/${c.id}/groups/${g.id}`, { method: "DELETE" });
       say(tr("تم الحذف ✓", "Deleted ✓"));
       reload();
@@ -1577,7 +1604,7 @@
     "del-event": async (b) => {
       const c = current();
       const ev = S.events.find((x) => String(x.id) === String(b.dataset.e));
-      if (!ev || !confirm(tr(`حذف «${ev.title}»؟`, `Delete "${ev.title}"?`))) return;
+      if (!ev || !(await askConfirm(tr(`حذف «${ev.title}»؟`, `Delete "${ev.title}"?`)))) return;
       await api(`/Churches/${c.id}/events/${ev.id}`, { method: "DELETE" });
       say(tr("تم الحذف ✓", "Deleted ✓"));
       reload();
@@ -1602,7 +1629,7 @@
     "remove-ameen": async (b) => {
       const c = current();
       const a = S.ameens.find((x) => String(x.memberId) === String(b.dataset.m));
-      if (!a || !confirm(tr(`إزالة ${a.fullName} من الأمناء؟`, `Remove ${a.fullName} as Ameen?`))) return;
+      if (!a || !(await askConfirm(tr(`إزالة ${a.fullName} من الأمناء؟`, `Remove ${a.fullName} as Ameen?`)))) return;
       await api(`/Churches/${c.id}/ameen/${a.memberId}`, { method: "DELETE" });
       say(tr("تمت الإزالة ✓", "Removed ✓"));
       reload();
