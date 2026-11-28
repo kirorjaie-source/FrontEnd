@@ -280,7 +280,7 @@
     followups: []
   };
 
-  const selectable = () => (isAdmin() || S.view === "stages" ? S.all : S.mine);
+  const selectable = () => (isAdmin() ? S.all : S.mine.filter((c) => c.myStatus != null && statusKey(c.myStatus) === "approved"));
   const current = () => selectable().find((c) => String(c.id) === String(S.churchId)) || selectable()[0] || null;
   const canManage = (c) => can("approve", c);
 
@@ -551,7 +551,7 @@
     const admin = isAdmin();
     const st = c.myStatus == null ? "" : statusKey(c.myStatus);
     let actions = `<button type="button" class="kc-btn ghost" data-act="contact" data-id="${c.id}">📞 ${tr("التواصل", "Contact")}</button>`;
-    actions += `<button type="button" class="kc-btn primary" data-act="open" data-id="${c.id}">${tr("فتح", "Open")}</button>`;
+    if (admin || st === "approved") actions += `<button type="button" class="kc-btn primary" data-act="open" data-id="${c.id}">${tr("فتح", "Open")}</button>`;
     if (!admin && (!st || st === "rejected" || st === "revoked")) actions += `<button type="button" class="kc-btn gold" data-act="join" data-id="${c.id}">${tr("انضم", "Join")}</button>`;
     if (st === "approved") actions += `<button type="button" class="kc-btn ghost" data-act="my-profile" data-id="${c.id}">${tr("بياناتي", "My profile")}</button>`;
     if (admin) actions += `<button type="button" class="kc-btn ghost" data-act="edit-church" data-id="${c.id}">✎ ${tr("تعديل", "Edit")}</button>`;
@@ -589,6 +589,7 @@
 
     // مخدوم معتمد: يشوف مرحلته وسنته بس
     const onlyMine = !admin && st === "approved" && myKey(c) === "member";
+    const seeCounts = admin || (st === "approved" && myKey(c) !== "member");
     if (onlyMine && S.cfgList.length === 1 && S.stageSel == null) S.stageSel = String((findStage(S.cfgList[0].stage) || {}).v ?? "");
 
     // ---- الخطوة 2: جوه المرحلة — السنين ----
@@ -614,7 +615,7 @@
             <span class="kc-church-ico">${STAGE_ICO[sel.v] || "🏫"}</span>
             <div><h3>${esc(g ? stageLabel(sel.v, g) : (isAr() ? sel.ar : sel.en))}</h3><small>${esc(c.name)}</small></div>
           </div>
-          <div class="kc-meta"><span class="kc-badge info">👥 ${cnt} ${tr("عضو", cnt === 1 ? "member" : "members")}</span></div>
+          ${seeCounts ? `<div class="kc-meta"><span class="kc-badge info">👥 ${cnt} ${tr("عضو", cnt === 1 ? "member" : "members")}</span></div>` : ""}
           <div class="kc-card-actions">${actions}</div>
         </article>`;
       }).join("");
@@ -637,7 +638,7 @@
           <div><h3>${isAr() ? sg.ar : sg.en}</h3><small>${n ? tr(`${n} سنين`, `${n} year(s)`) : tr("بدون صفوف", "No grades")}</small></div>
         </div>
         ${chips ? `<div class="kc-chips">${chips}</div>` : ""}
-        <div class="kc-meta"><span class="kc-badge info">👥 ${x.membersCount ?? 0}</span></div>
+        ${seeCounts ? `<div class="kc-meta"><span class="kc-badge info">👥 ${x.membersCount ?? 0}</span></div>` : ""}
         <div class="kc-card-actions"><button type="button" class="kc-btn primary" data-act="pick-stage" data-stage="${sg.v}">${tr("فتح المرحلة", "Open stage")} ←</button></div>
       </article>`;
     }).join("");
@@ -796,13 +797,16 @@
 
   FU_TABS.members = async (c) => {
     const q = S.fu.stage !== "" ? `?stage=${encodeURIComponent(S.fu.stage)}` : "";
-    S.followups = (await api(`/Churches/${c.id}/follow-up${q}`)) || [];
+    const all = !!S.fu.all;
+    S.followups = (await api(`/Churches/${c.id}/follow-up${all ? "/all" : ""}${q}`)) || [];
+    const isFu = myKey(c) === FU;
+    const toggle = `<button type="button" class="kc-btn ${all ? "ghost" : "primary"}" data-act="fu-all-toggle">${all ? "📞 " + tr("المحتاجين افتقاد", "Needs follow-up") : "👥 " + (isFu ? tr("مجموعتي", "My group") : tr("كل المخدومين", "All members"))}</button>`;
     const head = `${reportHint()}
       <div class="kc-head">
         <div class="kc-filters">${selHTML('id="kc-fu-stage"', stageOptions(true), S.fu.stage)}</div>
-        <span class="kc-badge warn">📞 ${S.followups.length}</span>
+        <span class="kc-head-acts"><span class="kc-badge ${all ? "info" : "warn"}">${all ? "👥" : "📞"} ${S.followups.length}</span>${toggle}</span>
       </div>`;
-    if (!S.followups.length) return head + empty("🙏", tr("مفيش حد محتاج افتقاد دلوقتي.", "No one needs follow-up right now."));
+    if (!S.followups.length) return head + empty("🙏", all ? tr("لا يوجد مخدومين في مجموعتك.", "No members in your group.") : tr("لا يوجد افتقاد.", "No follow-up needed."));
     const rows = S.followups.map((m) => `
       <tr>
         <td><b>${esc(m.fullName)}</b></td>
@@ -1020,7 +1024,6 @@
           <h3>⚙ ${esc(c.name)}</h3>
           <div class="kc-meta">📅 ${dayLabel(c.meetingDay)} ${esc(fmtTime(c.meetingTime))}</div>
           <div class="kc-meta">📞 ${tr("الافتقاد بعد", "Follow-up after")} ${esc(c.followUpAfterDays ?? "—")} ${tr("يوم غياب", "days absent")}</div>
-          <div class="kc-note">${tr("تعديل إعدادات الاجتماع للأمين والأمين العام والأدمن فقط.", "Only the Ameen, General Ameen and admins can edit meeting settings.")}</div>
         </div>`;
     }
     const days = DAY_NAMES.map((_, i) => ({ value: i, label: (isAr() ? DAYS_AR : DAY_NAMES)[i] }));
@@ -1151,15 +1154,28 @@
     const team = (await api(`/Churches/${c.id}/team`)) || [];
     const fus = team.filter((t) => roleKey(t.role) === FU);
     const cur = g ? findStage(g.stage) : findStage(S.gr.stage);
+    const servantOpts = (stageV) => [{ value: "", label: tr("— بدون —", "— none —") }].concat(
+      fus.filter((t) => stageV !== "" && stageV != null && (t.serviceStages || []).some((x) => (findStage(x) || {}).v === Number(stageV)))
+        .map((t) => ({ value: t.id, label: t.fullName })));
+    const optsHTML = (opts, sel) => opts.map((o) => `<option value="${esc(o.value)}" ${String(o.value) === String(sel) ? "selected" : ""}>${esc(o.label)}</option>`).join("");
+    const initServant = g && g.followUpServantMemberId != null ? g.followUpServantMemberId : "";
     openModal({
       title: g ? tr("تعديل مجموعة", "Edit group") : tr("مجموعة جديدة", "New group"), sub: c.name,
       fields: [
-        { name: "stage", label: tr("المرحلة", "Stage"), type: "select", required: true, value: cur ? cur.v : "",
-          options: [{ value: "", label: tr("اختر المرحلة", "Select stage") }].concat(MAIN.map((s) => ({ value: s.v, label: isAr() ? s.ar : s.en }))) },
+        g && cur
+          ? { name: "stage", label: tr("المرحلة", "Stage"), type: "stage", locked: true, value: cur.v, grade: "" }
+          : { name: "stage", label: tr("المرحلة", "Stage"), type: "select", required: true, value: cur ? cur.v : "",
+              options: [{ value: "", label: tr("اختر المرحلة", "Select stage") }].concat(MAIN.map((s) => ({ value: s.v, label: isAr() ? s.ar : s.en }))) },
         { name: "name", label: tr("اسم المجموعة", "Group name"), value: g ? g.name : "", required: true, maxlength: 80 },
-        { name: "servant", label: tr("خادم الافتقاد المسؤول", "Follow-up servant"), type: "select", value: g && g.followUpServantMemberId != null ? g.followUpServantMemberId : "",
-          options: [{ value: "", label: tr("— بدون —", "— none —") }].concat(fus.map((t) => ({ value: t.id, label: `${t.fullName}${stagesText(t.serviceStages) ? " — " + stagesText(t.serviceStages) : ""}` }))) }
+        { name: "servant", label: tr("خادم الافتقاد المسؤول (من خدام المرحلة)", "Follow-up servant (from this stage)"), type: "select", value: initServant,
+          options: servantOpts(cur ? cur.v : "") }
       ],
+      onOpen: (form) => {
+        const st = form.elements.stage, sv = form.elements.servant;
+        const fill = () => { const keep = sv.value || initServant; sv.innerHTML = optsHTML(servantOpts(st.value), keep); };
+        if (st.tagName === "SELECT") st.addEventListener("change", () => { sv.value = ""; fill(); });
+        fill();
+      },
       onSubmit: async (v) => {
         const body = JSON.stringify({ stage: Number(v.stage), name: v.name, followUpServantMemberId: v.servant ? Number(v.servant) : null });
         if (g) await api(`/Churches/${c.id}/groups/${g.id}`, { method: "PUT", body });
@@ -1492,13 +1508,24 @@
       const c = current();
       const list = (await api(`/Churches/${c.id}/members?status=1&role=0`)) || [];
       if (!list.length) throw new Error(tr("مفيش مخدومين معتمدين لتعيينهم.", "No approved members to assign."));
+      const stageV = (m) => (findStage(m.stage) || {}).v;
+      const present = MAIN.filter((s) => list.some((m) => stageV(m) === s.v));
+      const memberOpts = (sv) => [{ value: "", label: sv === "" ? tr("اختر المرحلة أولاً", "Select a stage first") : tr("اختر العضو", "Select member") }]
+        .concat(list.filter((m) => String(stageV(m)) === String(sv)).map((m) => ({ value: m.id, label: `${m.fullName} — ${stageLabel(m.stage, m.grade)}` })));
       openModal({
         title: tr("تعيين خادم", "Assign team member"), sub: c.name,
         fields: [
-          { name: "memberId", label: tr("العضو", "Member"), type: "select", required: true,
-            options: [{ value: "", label: tr("اختر العضو", "Select member") }].concat(list.map((m) => ({ value: m.id, label: `${m.fullName} — ${stageLabel(m.stage, m.grade)}` }))) },
+          { name: "pstage", label: tr("من أي مرحلة؟", "From which stage?"), type: "select", required: true, value: present.length === 1 ? present[0].v : "",
+            options: [{ value: "", label: tr("اختر المرحلة", "Select stage") }].concat(present.map((s) => ({ value: s.v, label: isAr() ? s.ar : s.en }))) },
+          { name: "memberId", label: tr("العضو", "Member"), type: "select", required: true, options: memberOpts("") },
           roleStageField(c, null)
         ],
+        onOpen: (form) => {
+          const ps = form.elements.pstage, ms = form.elements.memberId;
+          const fill = () => { ms.innerHTML = memberOpts(ps.value).map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join(""); };
+          ps.addEventListener("change", fill);
+          fill();
+        },
         onSubmit: async (v) => {
           await api(`/Churches/${c.id}/members/${v.memberId}/role`, { method: "PUT", body: JSON.stringify({ role: v.role, serviceStages: v.stages, serviceGrade: v.svcGrade }) });
           say(tr("تم التعيين ✓", "Assigned ✓"));
@@ -1506,6 +1533,8 @@
         }
       });
     },
+
+    "fu-all-toggle": async () => { S.fu.all = !S.fu.all; loadPanel(); },
 
     "add-group": async () => groupModal(null),
     "edit-group": async (b) => groupModal(S.groups.find((x) => String(x.id) === String(b.dataset.g))),

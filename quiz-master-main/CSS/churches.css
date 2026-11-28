@@ -1145,3 +1145,5 @@ html[data-theme="dark"] .kc-locked, [data-theme="dark"] .kc-locked { border-colo
 .kc-crow { display: grid; grid-template-columns: 150px 1fr auto; gap: 8px; align-items: center; }
 .kc-crow input { height: 46px; }
 @media (max-width: 520px) { .kc-crow { grid-template-columns: 1fr auto; } .kc-crow .kcx { grid-column: 1 / -1; } }
+
+.kc-head-acts { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
