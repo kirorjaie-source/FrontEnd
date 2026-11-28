@@ -1161,3 +1161,9 @@ html[data-theme="dark"] .kc-locked, [data-theme="dark"] .kc-locked { border-colo
   .kc-table .kc-badge { padding: 3px 10px; font-size: 12px; }
   .kc-table .kc-link { font-size: 13px; }
 }
+
+/* ---- Desktop: أزرار الإجراءات في صف واحد بدل ما تطوّل الصف ---- */
+.kc-table td.kc-acts { display: table-cell; white-space: nowrap; width: 1%; }
+.kc-table td.kc-acts .kc-mini { display: inline-flex; align-items: center; gap: 5px; margin: 2px 3px; padding: 7px 12px; font-size: 13px; }
+.kc-table td { padding-top: 12px; padding-bottom: 12px; }
+.kc-table td .kc-sub { display: block; margin-top: 2px; }
