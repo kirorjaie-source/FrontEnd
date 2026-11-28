@@ -1195,7 +1195,7 @@
     const html = `
       <div class="kc-gm">
         <h4>${tr("أعضاء المجموعة", "Group members")} (${(mine || []).length})</h4>
-        ${(mine || []).length ? `<ul class="kc-gm-list">${mine.map((m) => `<li><span><b>${esc(m.fullName)}</b> <small>${esc(m.phone || "")}</small></span><button type="button" class="kc-mini danger" data-gm-remove="${m.id}">✕ ${tr("شيل", "Remove")}</button></li>`).join("")}</ul>` : `<div class="kc-sub">${tr("المجموعة فاضية.", "The group is empty.")}</div>`}
+        ${(mine || []).length ? `<ul class="kc-gm-list">${mine.map((m) => `<li><span><b>${esc(m.fullName)}</b> <small>${esc(m.phone || "")}</small></span><button type="button" class="kc-mini danger" data-gm-remove="${m.id}">✕ ${tr("إزالة", "Remove")}</button></li>`).join("")}</ul>` : `<div class="kc-sub">${tr("المجموعة فاضية.", "The group is empty.")}</div>`}
         <h4>${tr("إضافة مخدومين", "Add members")} (${avail.length})</h4>
         ${avail.length ? `<ul class="kc-gm-list">${avail.map((m) => `<li><label class="kc-check"><input type="checkbox" value="${m.id}" data-gm-pick><span><b>${esc(m.fullName)}</b> <small>${esc(stageLabel(m.stage, m.grade))}</small></span></label>${m.followUpGroupId != null ? `<span class="kc-badge warn">${tr("في مجموعة أخرى", "In another group")}</span>` : ""}</li>`).join("")}</ul>
         <div class="kc-actions"><button type="button" class="kc-btn primary" data-gm-add>＋ ${tr("إضافة المحدّدين", "Add selected")}</button></div>` : `<div class="kc-sub">${tr("مفيش مخدومين متاحين في المرحلة دي.", "No available members in this stage.")}</div>`}
