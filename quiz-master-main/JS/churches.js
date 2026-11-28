@@ -479,7 +479,8 @@
         if (f.required && !v) { errBox.textContent = tr(`${f.label} مطلوب.`, `${f.label} is required.`); form.elements[f.name].focus(); return; }
         if (f.pattern && v && !f.pattern.test(v)) { errBox.textContent = f.patternMsg || tr("قيمة غير صحيحة.", "Invalid value."); form.elements[f.name].focus(); return; }
         vals[f.name] = v;
-        if (f.type === "stage") {
+        if (f.type === "stage" && f.noGrade) { vals.grade = ""; }
+        else if (f.type === "stage") {
           const g = String(form.elements.grade.value || "");
           if (v && gradesOf(v) && !g) { errBox.textContent = tr("اختر الصف الدراسي.", "Select the grade."); form.elements.grade.focus(); return; }
           vals.grade = v && gradesOf(v) ? g : "";
@@ -1160,7 +1161,7 @@
       title: g ? tr("تعديل مجموعة", "Edit group") : tr("مجموعة جديدة", "New group"), sub: c.name,
       fields: [
         g && cur
-          ? { name: "stage", label: tr("المرحلة", "Stage"), type: "stage", locked: true, value: cur.v, grade: "" }
+          ? { name: "stage", label: tr("المرحلة", "Stage"), type: "stage", locked: true, noGrade: true, value: cur.v, grade: "" }
           : { name: "stage", label: tr("المرحلة", "Stage"), type: "select", required: true, value: cur ? cur.v : "",
               options: [{ value: "", label: tr("اختر المرحلة", "Select stage") }].concat(MAIN.map((s) => ({ value: s.v, label: isAr() ? s.ar : s.en }))) },
         { name: "name", label: tr("اسم المجموعة", "Group name"), value: g ? g.name : "", required: true, maxlength: 80 },
