@@ -1776,8 +1776,17 @@
     dd._close = close;
   }
 
+  function labelTables() {
+    document.querySelectorAll("#kc-root .kc-table:not([data-lbl])").forEach((t) => {
+      const heads = Array.from(t.querySelectorAll("thead th")).map((h) => h.textContent.trim());
+      t.querySelectorAll("tbody tr").forEach((tr) => Array.from(tr.children).forEach((td, i) => { if (heads[i]) td.setAttribute("data-label", heads[i]); }));
+      t.dataset.lbl = "1";
+    });
+  }
+
   function enhanceAll() {
     document.querySelectorAll("#kc-root select:not([data-kcx]), #kc-modal select:not([data-kcx])").forEach(enhanceSelect);
+    labelTables();
   }
   new MutationObserver(enhanceAll).observe(document.body, { childList: true, subtree: true });
   document.addEventListener("click", (e) => {
