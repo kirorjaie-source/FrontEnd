@@ -782,7 +782,7 @@ function openConfirmModal({ title, message, confirmText, cancelText, danger = tr
 /* ============================================================
    نافذة تنبيه بزر OK (تظهر عند حفظ التعديلات قبل الخروج من الاستوديو)
    ============================================================ */
-function openAlertModal({ title, message, okText = "OK" }) {
+function openAlertModal({ title, message, okText = "OK", error = false }) {
   return new Promise((resolve) => {
     let modal = $("kq-alert-modal");
     if (!modal) {
@@ -796,11 +796,13 @@ function openAlertModal({ title, message, okText = "OK" }) {
     const bg = isDark ? "#0F223D" : "#FFFFFF";
     const fg = isDark ? "#F8FAFC" : "#0B1E36";
     const subFg = isDark ? "#CBD5E1" : "#475569";
+    const accent = error ? "#dc2626" : "#22c55e";
+    const accentBg = error ? "rgba(220,38,38,.14)" : "rgba(34,197,94,.16)";
 
     modal.innerHTML = `
-      <div role="dialog" aria-modal="true" style="background:${bg};color:${fg};border-radius:20px;max-width:380px;width:100%;padding:26px 24px;box-shadow:0 24px 60px rgba(0,0,0,.35);border:2px solid #22c55e;text-align:center;">
-        <div style="width:54px;height:54px;border-radius:50%;background:rgba(34,197,94,.16);color:#22c55e;display:inline-flex;align-items:center;justify-content:center;font-size:26px;font-weight:900;margin-bottom:12px;">
-          ✔
+      <div role="dialog" aria-modal="true" style="background:${bg};color:${fg};border-radius:20px;max-width:380px;width:100%;padding:26px 24px;box-shadow:0 24px 60px rgba(0,0,0,.35);border:2px solid ${accent};text-align:center;">
+        <div style="width:54px;height:54px;border-radius:50%;background:${accentBg};color:${accent};display:inline-flex;align-items:center;justify-content:center;font-size:26px;font-weight:900;margin-bottom:12px;">
+          ${error ? "!" : "✔"}
         </div>
         <h3 style="margin:0 0 8px;font-size:19px;font-weight:800;">${escapeHTML(title)}</h3>
         <p style="margin:0 0 22px;font-size:14.5px;line-height:1.6;color:${subFg};">
@@ -1492,7 +1494,25 @@ async function performStudioSave(quizName) {
 
     showPage("quizzes");
   } catch (err) {
-    showError(err);
+    // مفيش صلاحية حفظ (الدور مش Admin/Creator): رسالة واضحة في نافذة وسط الشاشة
+    const noPermission = err && (
+      err.code === "HTTP_403" ||
+      err.code === "HTTP_401" ||
+      /تعذر حفظ الكويز|ليس لديك صلاحية|permission/i.test(err.message || "")
+    );
+    if (noPermission) {
+      if ($("studio-save-modal")) $("studio-save-modal").style.display = "none";
+      await openAlertModal({
+        title: currentLang === "ar" ? "تعذر الحفظ" : "Couldn't save",
+        message: currentLang === "ar"
+          ? "تعذر حفظ الكويز، برجاء التواصل مع الأدمن."
+          : "Unable to save the quiz. Please contact the admin.",
+        okText: "OK",
+        error: true
+      });
+    } else {
+      showError(err);
+    }
   } finally {
     if (saveBtn) saveBtn.disabled = false;
     if (confirmBtn) confirmBtn.disabled = false;
