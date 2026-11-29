@@ -273,6 +273,9 @@
     cfgList: [],
     stageSel: null,
     mfGrade: "",
+    mq: "",
+    gq: "",
+    mpage: 1,
     sheet: null,
     members: [],
     events: [],
@@ -601,7 +604,7 @@
     const st = c.myStatus == null ? "" : statusKey(c.myStatus);
     const admin = isAdmin();
     const manage = can("approve", c);
-    const manageBtn = can("stages", c) ? `<button type="button" class="kc-btn primary" data-act="manage-stages">⚙ ${tr("إدارة المراحل", "Manage stages")}</button>` : "";
+    const manageBtn = can("stages", c) ? `<span class="kc-head-acts"><button type="button" class="kc-btn gold" data-act="promote-year">⬆ ${tr("ترقية السنة", "Promote year")}</button><button type="button" class="kc-btn primary" data-act="manage-stages">⚙ ${tr("إدارة المراحل", "Manage stages")}</button></span>` : "";
     if (!S.cfgList.length) return `<div class="kc-head"><span></span>${manageBtn}</div>` + empty("🏫", tr("لا توجد مراحل.", "No stages."));
 
     // مخدوم معتمد: يشوف مرحلته وسنته بس
@@ -712,6 +715,7 @@
     const filters = `
       <div class="kc-head">
         <div class="kc-filters">
+          <input type="search" id="kc-m-search" class="kc-search" autocomplete="off" placeholder="🔍 ${tr("بحث بالاسم / الموبايل / الإيميل", "Search name / phone / email")}" value="${esc(S.mq)}">
           ${selHTML('data-filter="status"', statusOptions(), S.mf.status)}
           ${selHTML('data-filter="stage"', stageOptions(true), S.mf.stage)}
           ${selHTML('data-filter="role"', roleOptions(), S.mf.role)}
@@ -721,7 +725,23 @@
       </div>`;
     if (!S.members.length) return filters + empty("👥", tr("لا يوجد أعضاء.", "No members found."));
 
-    const rows = S.members.map((m) => {
+    const PAGE = 25;
+    const norm = (x) => String(x || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي");
+    S.membersBody = () => {
+      const qn = norm(S.mq).trim();
+      const list = qn ? S.members.filter((m) => [m.fullName, m.phone, m.whatsAppPhone, m.email].some((x) => norm(x).includes(qn))) : S.members;
+      if (!list.length) return empty("🔍", tr("مفيش نتايج للبحث.", "No results."));
+      const pages = Math.max(1, Math.ceil(list.length / PAGE));
+      if (S.mpage > pages) S.mpage = pages;
+      if (S.mpage < 1) S.mpage = 1;
+      const slice = list.slice((S.mpage - 1) * PAGE, S.mpage * PAGE);
+      const count = `<div class="kc-count">${list.length} ${tr("عضو", "members")}${qn ? " " + tr("(نتيجة البحث)", "(search results)") : ""}</div>`;
+      const pager = pages > 1 ? `<div class="kc-pager"><button type="button" class="kc-mini" data-mpage="prev" ${S.mpage <= 1 ? "disabled" : ""}>${isAr() ? "›" : "‹"} ${tr("السابق", "Prev")}</button><span>${S.mpage} / ${pages}</span><button type="button" class="kc-mini" data-mpage="next" ${S.mpage >= pages ? "disabled" : ""}>${tr("التالي", "Next")} ${isAr() ? "‹" : "›"}</button></div>` : "";
+      return count + membersTable(slice) + pager;
+    };
+
+    const membersTable = (slice) => {
+    const rows = slice.map((m) => {
       const st = statusKey(m.status);
       const higher = !isAdmin() && !outranks(c, m.role); // مفيش تعديل على نفس الرتبة أو أعلى
       let acts = "";
@@ -734,6 +754,7 @@
       }
       if (manage && !higher) {
         acts += `<button class="kc-mini" data-act="edit-member" data-m="${m.id}">✎ ${tr("تعديل", "Edit")}</button>`;
+        if (m.hasMerge) acts += `<button class="kc-mini" data-act="unlink-member" data-m="${m.id}">↩ ${tr("تراجع عن الربط", "Undo link")}</button>`;
         acts += `<button class="kc-mini danger" data-act="del-member" data-m="${m.id}">🗑 ${tr("حذف", "Delete")}</button>`;
       }
       if (can("roles", c) && st === "approved" && !higher && assignableRoles(c).length) acts += `<button class="kc-mini" data-act="set-role" data-m="${m.id}">🎖 ${tr("الدور", "Role")}</button>`;
@@ -741,13 +762,16 @@
         <td><b>${esc(m.fullName)}</b>${m.email ? `<div class="kc-sub kc-ell" title="${esc(m.email)}">${esc(m.email)}</div>` : ""}</td>
         <td>${phoneHTML(m.phone)}</td>
         <td>${m.phone ? waHTML(m.whatsAppPhone || m.phone) : "—"}</td>
-        <td>${esc(stageLabel(m.stage, m.grade))}${m.pendingStage != null ? `<div class="kc-sub">⇄ ${tr("طلب نقل إلى", "Move request to")} <b>${esc(stageLabel(m.pendingStage, m.pendingGrade))}</b></div>` : ""}</td>
+        <td>${esc(stageLabel(m.stage, m.grade))}${m.followUpGroupName ? `<div class="kc-sub">👥 ${esc(m.followUpGroupName)}${m.followUpServantName ? ` — ${tr("يفتقده", "Followed by")}: <b>${esc(m.followUpServantName)}</b>` : ` — ${tr("بدون خادم", "no servant")}`}</div>` : ""}${m.pendingStage != null ? `<div class="kc-sub">⇄ ${tr("طلب نقل إلى", "Move request to")} <b>${esc(stageLabel(m.pendingStage, m.pendingGrade))}</b></div>` : ""}</td>
         <td>${roleBadge(m.role)}${stagesText(m.serviceStages, m.serviceGrade) ? `<div class="kc-sub">${esc(stagesText(m.serviceStages, m.serviceGrade))}</div>` : ""}</td>
         <td>${statusBadge(m.status)}<div class="kc-sub">${esc(fmtDate(m.requestedAt))}</div></td>
         ${manage ? `<td class="kc-acts">${acts}</td>` : ""}
       </tr>`;
     }).join("");
-    return filters + table([tr("الاسم / الإيميل", "Name / Email"), tr("الموبايل", "Phone"), tr("واتساب", "WhatsApp"), tr("المرحلة", "Stage"), tr("الدور", "Role"), tr("الحالة / التاريخ", "Status / Date")].concat(manage ? [tr("إجراءات", "Actions")] : []), rows);
+    return table([tr("الاسم / الإيميل", "Name / Email"), tr("الموبايل", "Phone"), tr("واتساب", "WhatsApp"), tr("المرحلة", "Stage"), tr("الدور", "Role"), tr("الحالة / التاريخ", "Status / Date")].concat(manage ? [tr("إجراءات", "Actions")] : []), rows);
+    };
+
+    return filters + `<div id="kc-m-body">${S.membersBody()}</div>`;
   };
 
   // 3) الغياب اليومي
@@ -1095,6 +1119,47 @@
     bar.innerHTML = `<div class="kc-bar"><label for="kc-church-select">⛪ ${tr("الكنيسة", "Church")}</label>${selHTML('id="kc-church-select"', list.map((x) => ({ value: x.id, label: x.name })), c.id)}</div>`;
   }
 
+  /* بحث عام في أي صفحة: بيفلتر الصفوف/الكروت الظاهرة حسب النص */
+  const SEARCH_OFF = new Set(["members", "settings"]);
+  const normQ = (x) => String(x || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي");
+
+  function panelItems(panel) {
+    return Array.from(panel.querySelectorAll(".kc-table tbody tr, .kc-church"));
+  }
+
+  function filterPanel(panel) {
+    const q = normQ(S.gq).trim();
+    const items = panelItems(panel);
+    let shown = 0;
+    items.forEach((el) => {
+      const ok = !q || normQ(el.textContent).includes(q);
+      el.classList.toggle("kc-hide", !ok);
+      if (ok) shown++;
+    });
+    let no = panel.querySelector(".kc-nores");
+    if (q && items.length && !shown) {
+      if (!no) {
+        no = document.createElement("div");
+        no.className = "kc-nores";
+        no.textContent = "🔍 " + tr("مفيش نتايج للبحث.", "No results.");
+        const box = panel.querySelector(".kc-gsearch");
+        box.insertAdjacentElement("afterend", no);
+      }
+    } else if (no) no.remove();
+  }
+
+  function applyPanelSearch(panel) {
+    if (SEARCH_OFF.has(S.view)) return;
+    if (!panelItems(panel).length) return;
+    if (!panel.querySelector("#kc-gsearch")) {
+      const box = document.createElement("div");
+      box.className = "kc-gsearch";
+      box.innerHTML = `<input type="search" id="kc-gsearch" class="kc-search" autocomplete="off" placeholder="🔍 ${tr("بحث في الصفحة...", "Search this page...")}" value="${esc(S.gq)}">`;
+      panel.prepend(box);
+    }
+    filterPanel(panel);
+  }
+
   async function loadPanel() {
     const panel = $("kc-panel");
     if (!panel) return;
@@ -1104,7 +1169,7 @@
     try {
       if (S.view !== "churches") await loadStageCfg(current().id);
       const html = await PANELS[S.view]();
-      if (my === S.seq) panel.innerHTML = html;
+      if (my === S.seq) { panel.innerHTML = html; applyPanelSearch(panel); }
     } catch (err) {
       if (my === S.seq) panel.innerHTML = `<div class="kc-error">${esc(err.message)}</div>`;
     }
@@ -1137,6 +1202,32 @@
   const gradeVal = (v) => (v.grade ? Number(v.grade) : null);
 
   // ربط خانة الإيميل والاسم في مودال العضو: لو أدمن وكتب إيميل مسجل يجلب اسمه تلقائي
+  /* اختيار مجموعة الافتقاد (اسم الخادم) وقت إضافة/تعديل عضو — بيتفلتر بالمرحلة والسنة */
+  async function loadGroupsSafe(c) {
+    try { return (await api(`/Churches/${c.id}/groups`)) || []; } catch { return []; }
+  }
+
+  function memberGroupField(groups, selected) {
+    if (!groups.length) return null;
+    return { name: "fugroup", label: tr("مجموعة الافتقاد / الخادم (اختياري)", "Follow-up group / servant (optional)"), type: "select", value: selected ?? "",
+      options: [{ value: "", label: tr("— بدون —", "— none —") }] };
+  }
+
+  function bindMemberGroup(form, groups, selected) {
+    const sel = form.elements.fugroup;
+    if (!sel) return;
+    const fill = () => {
+      const stV = Number((form.elements.stage || {}).value);
+      const gr = Number((form.elements.grade || {}).value) || null;
+      const keep = sel.value || (selected != null ? String(selected) : "");
+      const list = groups.filter((g) => (findStage(g.stage) || {}).v === stV && (g.grade == null || g.grade === gr));
+      sel.innerHTML = `<option value="">${tr("— بدون —", "— none —")}</option>` + list.map((g) =>
+        `<option value="${g.id}" ${String(g.id) === keep ? "selected" : ""}>${esc(g.name)} — ${g.servantName ? esc(g.servantName) : tr("بدون خادم", "no servant")}</option>`).join("");
+    };
+    form.addEventListener("change", (e) => { if (e.target.name === "stage" || e.target.name === "grade") { sel.value = ""; selected = null; fill(); } });
+    fill();
+  }
+
   async function bindMemberEmailAutoFill(form) {
     const emailInp = form.elements.email;
     const nameInp = form.elements.fullName;
@@ -1299,6 +1390,36 @@
 
     "manage-stages": async () => manageStagesModal(),
 
+    "promote-year": async () => {
+      const c = current();
+      const pv = await api(`/Churches/${c.id}/promote/preview`);
+      if (!pv || !pv.total) { say(tr("مفيش حد محتاج ترقية.", "Nobody to promote.")); return; }
+      const recent = pv.lastPromotedAt && (Date.now() - new Date(pv.lastPromotedAt).getTime()) < 200 * 864e5;
+      const lines = pv.lines.map((l) => `<li><span>${esc(stageLabel(l.fromStage, l.fromGrade || 0))} ← <b>${esc(stageLabel(l.toStage, l.toGrade || 0))}</b></span><span class="kc-badge info">👥 ${l.count}</span></li>`).join("");
+      openInfo({
+        title: tr("ترقية السنة", "Promote year"), sub: c.name,
+        html: `<div class="kc-gm">
+          ${recent ? `<div class="kc-note kc-warn-note">⚠️ ${tr("اتعملت ترقية قبل كده من أقل من 200 يوم (" + fmtDate(pv.lastPromotedAt) + "). متأكد إنك عاوز تعمل واحدة تانية؟", "A promotion was done less than 200 days ago. Are you sure?")}</div>` : ""}
+          <h4>${tr("هيتنقل", "Will move")}: ${pv.total}</h4>
+          <ul class="kc-gm-list">${lines}</ul>
+          ${pv.stuck ? `<div class="kc-sub">${tr(`${pv.stuck} في آخر سنة ومفيش مرحلة بعدها مفعّلة — هيفضلوا زي ما هم.`, `${pv.stuck} are in the last year with no next stage enabled and will stay.`)}</div>` : ""}
+          <div class="kc-sub">${tr("المجموعات المرتبطة بسنة معيّنة هتتفضّى من الأعضاء المنقولين، وطلبات النقل المعلّقة هتتلغي.", "Year-specific follow-up groups will be emptied for moved members, and pending move requests are cleared.")}</div>
+          <div class="kc-actions"><button type="button" class="kc-btn primary" data-promote-go>⬆ ${tr("تنفيذ الترقية", "Run promotion")}</button></div>
+        </div>`
+      });
+      const modal = $("kc-modal");
+      modal.addEventListener("click", async (e) => {
+        if (!e.target.closest("[data-promote-go]")) return;
+        if (!(await askConfirm(tr(`هيتم نقل ${pv.total} مخدوم للسنة اللي بعدها. العملية دي مينفعش تتراجع بسهولة. تكمل؟`, `${pv.total} members will move up a year. This can't be easily undone. Continue?`), tr("نعم، نفّذ", "Yes, run")))) return;
+        try {
+          const r = await api(`/Churches/${c.id}/promote`, { method: "POST", body: JSON.stringify({ force: !!recent }) });
+          closeModal();
+          say(tr(`تمت الترقية ✓ (${r.moved} اتنقلوا)`, `Done ✓ (${r.moved} moved)`));
+          reload();
+        } catch (err) { showErr(err); }
+      });
+    },
+
     "pick-stage": async (b) => { S.stageSel = b.dataset.stage; loadPanel(); },
     "back-stages": async () => { S.stageSel = null; loadPanel(); },
     "clear-grade": async () => { S.mfGrade = ""; loadPanel(); },
@@ -1378,6 +1499,8 @@
 
     "add-member": async (b) => {
       const c = current();
+      const groups = await loadGroupsSafe(c);
+      const gf = memberGroupField(groups, "");
       openModal({
         title: tr("إضافة عضو", "Add member"), sub: c.name,
         fields: [
@@ -1399,8 +1522,8 @@
           phoneField(),
           waField(),
           { name: "stage", label: tr("المرحلة", "Stage"), type: "stage", required: true, value: b.dataset.stage || "", grade: b.dataset.grade || "", locked: !!b.dataset.stage && (!gradesOf(b.dataset.stage) || !!b.dataset.grade) }
-        ],
-        onOpen: bindMemberEmailAutoFill,
+        ].concat(gf ? [gf] : []),
+        onOpen: (form) => { bindMemberEmailAutoFill(form); bindMemberGroup(form, groups, ""); },
         onSubmit: async (v) => {
           if (!v.email && !v.fullName) {
             throw new Error(tr("اكتب الاسم أو الإيميل المسجل.", "Enter full name or registered email."));
@@ -1413,7 +1536,8 @@
               phone: v.phone,
               whatsAppPhone: v.whatsapp || null,
               stage: Number(v.stage),
-              grade: gradeVal(v)
+              grade: gradeVal(v),
+              followUpGroupId: v.fugroup ? Number(v.fugroup) : null
             })
           });
           say(tr("تمت إضافة العضو ✓", "Member added ✓"));
@@ -1426,6 +1550,8 @@
       const c = current();
       const m = S.members.find((x) => String(x.id) === String(b.dataset.m));
       if (!m) return;
+      const groups = m.role === 0 || roleKey(m.role) === "member" ? await loadGroupsSafe(c) : [];
+      const gf = memberGroupField(groups, m.followUpGroupId ?? "");
       openModal({
         title: tr("تعديل عضو", "Edit member"), sub: c.name,
         fields: [
@@ -1444,8 +1570,8 @@
           phoneField(m.phone),
           waField(m.phone, m.whatsAppPhone),
           { name: "stage", label: tr("المرحلة", "Stage"), type: "stage", value: m.stage, grade: m.grade, required: true }
-        ],
-        onOpen: bindMemberEmailAutoFill,
+        ].concat(gf ? [gf] : []),
+        onOpen: (form) => { bindMemberEmailAutoFill(form); bindMemberGroup(form, groups, m.followUpGroupId ?? ""); },
         onSubmit: async (v) => {
           await api(`/Churches/${c.id}/members/${m.id}`, {
             method: "PUT",
@@ -1455,7 +1581,8 @@
               phone: v.phone,
               whatsAppPhone: v.whatsapp || null,
               stage: Number(v.stage),
-              grade: gradeVal(v)
+              grade: gradeVal(v),
+              followUpGroupId: gf ? (v.fugroup ? Number(v.fugroup) : 0) : null
             })
           });
           say(tr("تم الحفظ ✓", "Saved ✓"));
@@ -1464,6 +1591,21 @@
       });
     },
 
+    "unlink-member": async (b) => {
+      const c = current();
+      const m = S.members.find((x) => String(x.id) === String(b.dataset.m));
+      if (!m) return;
+      if (!(await askConfirm(tr(`التراجع عن ربط حساب «${m.fullName}»؟ السجل السابق للحساب هيرجع زي ما كان، والسجل اليدوي هيتفك عن الحساب.`, `Undo the account link for "${m.fullName}"? The previous account record is restored and this manual record is detached.`), tr("تراجع", "Undo")))) return;
+      b.disabled = true;
+      try {
+        await api(`/Churches/${c.id}/members/${m.id}/unlink`, { method: "POST" });
+        say(tr("تم التراجع ✓", "Undone ✓"));
+        reload();
+      } catch (err) {
+        b.disabled = false;
+        throw err;
+      }
+    },
     "del-member": async (b) => {
       const c = current();
       const m = S.members.find((x) => String(x.id) === String(b.dataset.m));
@@ -1670,7 +1812,15 @@
   if (r0) {
     r0.addEventListener("click", (e) => {
       const tile = e.target.closest("[data-tile]");
-      if (tile) { S.view = tile.dataset.tile; render(); return; }
+      if (tile) { S.view = tile.dataset.tile; S.gq = ""; render(); return; }
+
+      const pg = e.target.closest("[data-mpage]");
+      if (pg && !pg.disabled) {
+        S.mpage += pg.dataset.mpage === "next" ? 1 : -1;
+        const body = $("kc-m-body");
+        if (body && S.membersBody) { body.innerHTML = S.membersBody(); body.scrollIntoView({ block: "start", behavior: "smooth" }); }
+        return;
+      }
 
       const ft = e.target.closest("[data-futab]");
       if (ft) { S.fu.tab = ft.dataset.futab; loadPanel(); return; }
@@ -1684,10 +1834,30 @@
       if (fn) fn(b).catch(showErr);
     });
 
+    let gqTimer = null;
+    r0.addEventListener("input", (e) => {
+      if (e.target.id !== "kc-gsearch") return;
+      clearTimeout(gqTimer);
+      const val = e.target.value;
+      gqTimer = setTimeout(() => { S.gq = val; const p = $("kc-panel"); if (p) filterPanel(p); }, 150);
+    });
+
+    let mqTimer = null;
+    r0.addEventListener("input", (e) => {
+      if (e.target.id !== "kc-m-search") return;
+      clearTimeout(mqTimer);
+      const val = e.target.value;
+      mqTimer = setTimeout(() => {
+        S.mq = val; S.mpage = 1;
+        const body = $("kc-m-body");
+        if (body && S.membersBody) body.innerHTML = S.membersBody();
+      }, 180);
+    });
+
     r0.addEventListener("change", (e) => {
       const t = e.target;
       if (t.id === "kc-church-select") { S.churchId = t.value; S.stageSel = null; localStorage.setItem("kcChurch", t.value); render(); return; }
-      if (t.dataset && t.dataset.filter) { S.mf[t.dataset.filter] = t.value; if (t.dataset.filter === "stage") S.mfGrade = ""; loadPanel(); return; }
+      if (t.dataset && t.dataset.filter) { S.mf[t.dataset.filter] = t.value; S.mpage = 1; if (t.dataset.filter === "stage") S.mfGrade = ""; loadPanel(); return; }
       if (t.id === "kc-att-date") { S.att.date = t.value || todayStr(); loadPanel(); return; }
       if (t.id === "kc-att-stage") { S.att.stage = t.value; loadPanel(); return; }
       if (t.id === "kc-fu-stage") { S.fu.stage = t.value; loadPanel(); return; }

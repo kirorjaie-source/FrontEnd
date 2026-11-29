@@ -1159,6 +1159,20 @@
         return false;
       }
     },
+    quizzes: {
+      ...impl.quizzes,
+      // لو الدور مش بيسمح بالحفظ (403) نعرض رسالة واضحة
+      async save(quiz) {
+        try {
+          return await impl.quizzes.save(quiz);
+        } catch (e) {
+          if (e && (e.code === "HTTP_403" || /ليس لديك صلاحية/.test(e.message || ""))) {
+            e.message = "تعذر حفظ الكويز، برجاء التواصل مع الأدمن.";
+          }
+          throw e;
+        }
+      }
+    },
     game: {
       ...impl.game,
       current() { return readJSON(KEYS.game, null); },
