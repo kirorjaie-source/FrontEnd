@@ -176,6 +176,21 @@
     return message || `خطأ من السيرفر (${status})`;
   }
 
+  /* رسالة عائمة بسيطة (مستقلة عن أي صفحة) */
+  function showToast(msg) {
+    try {
+      const old = document.getElementById("kq-toast");
+      if (old) old.remove();
+      const t = document.createElement("div");
+      t.id = "kq-toast";
+      t.setAttribute("role", "alert");
+      t.textContent = "⚠ " + msg;
+      t.style.cssText = "position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:2147483647;max-width:92vw;background:#b91c1c;color:#fff;padding:12px 20px;border-radius:12px;font:700 15px/1.5 Tahoma,Arial,sans-serif;box-shadow:0 8px 28px rgba(0,0,0,.35);direction:rtl;text-align:center";
+      document.body.appendChild(t);
+      setTimeout(() => t.remove(), 6000);
+    } catch { /* ignore */ }
+  }
+
   /* ---------------------------------------------------------------- REST HTTP */
   async function http(method, path, body, isForm = false) {
     const headers = {};
@@ -211,7 +226,14 @@
       let err = {};
       try { err = raw ? JSON.parse(raw) : {}; } catch { err = raw; }
       let message = extractErrorMessage(err, res.status);
-      if (res.status === 403) message = "ليس لديك صلاحية تنفيذ هذا الإجراء.";
+      if (res.status === 403) {
+        message = "ليس لديك صلاحية تنفيذ هذا الإجراء.";
+        // حفظ/تعديل/حذف كويز من غير دور مسموح → رسالة واضحة تظهر فوق الصفحة مهما كان كود الصفحة
+        if (method !== "GET" && /\/Quizzes(\/|$)/i.test(cleanPath)) {
+          message = "تعذر حفظ الكويز، برجاء التواصل مع الأدمن.";
+          showToast(message);
+        }
+      }
       console.error(`HTTP ${res.status} ${method} ${url}`, err);
       throw new ApiError((err && err.code) || `HTTP_${res.status}`, message);
     }
@@ -467,14 +489,18 @@
     return cat ?? "";
   }
 
-  const QUESTION_TYPE = { mcq: 0, quiz: 0, tf: 1 };
+  const QUESTION_TYPE = { mcq: 0, quiz: 0, tf: 1, puzzle: 2, slider: 3, poll: 4, wordcloud: 5 };
   const POINTS = { none: 1, zero: 1, standard: 1000, double: 2000 };
 
   function toQuestionDto(q) {
     const n = normalizeQuestion(q);
     const pts = typeof q.points === "number" ? q.points : POINTS[n.points] ?? 1000;
-    const options = n.answers
-      .map((text, i) => ({ text: String(text).trim(), isCorrect: i === n.correct }))
+    const isChoice = n.type === "mcq" || n.type === "quiz" || n.type === "tf";
+    let options;
+    if (n.type === "wordcloud") options = [];
+    else if (n.type === "slider") options = n.answers.slice(0, 4).map((text) => ({ text: String(text).trim(), isCorrect: false }));
+    else options = n.answers
+      .map((text, i) => ({ text: String(text).trim(), isCorrect: isChoice && i === n.correct }))
       .filter((o) => o.text !== "")
       .slice(0, 4);
     return {
@@ -511,8 +537,12 @@
 
   const pointsKey = (p) => (Number(p) <= 1 ? "none" : Number(p) >= 2000 ? "double" : "standard");
   function typeFromServer(v, optionCount) {
-    if (typeof v === "number") return v === 1 ? "tf" : "mcq";
+    if (typeof v === "number") return { 1: "tf", 2: "puzzle", 3: "slider", 4: "poll", 5: "wordcloud" }[v] || "mcq";
     const s = String(v ?? "").toLowerCase();
+    if (/puzzle/.test(s)) return "puzzle";
+    if (/slider/.test(s)) return "slider";
+    if (/poll/.test(s)) return "poll";
+    if (/word|cloud/.test(s)) return "wordcloud";
     if (/true|false|tf|bool/.test(s)) return "tf";
     return optionCount === 2 ? "tf" : "mcq";
   }
@@ -522,6 +552,7 @@
     let answers = options.map((o) => String(o.text ?? o.answerText ?? o.title ?? ""));
     const correct = Math.max(0, options.findIndex((o) => o.isCorrect ?? o.correct));
     if (type === "tf") answers = ["True", "False"];
+    else if (type === "wordcloud") answers = [];
     else while (answers.length < 4) answers.push("");
 
     const out = {

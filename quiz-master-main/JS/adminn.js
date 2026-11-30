@@ -69,6 +69,11 @@ const I18N = {
   "prop.type": "Question type",
   "type.mcq": "Quiz",
   "type.tf": "True or false",
+  "type.puzzle": "Puzzle",
+  "type.slider": "Slider",
+  "type.poll": "Poll",
+  "type.wordcloud": "Word cloud",
+  "msg.qNew": "Question {n}: please complete the question settings.",
   "prop.time": "Time limit",
   "prop.points": "Points",
   "points.standard": "Standard",
@@ -296,6 +301,11 @@ const I18N = {
   "prop.type": "نوع السؤال",
   "type.mcq": "اختيار من متعدد",
   "type.tf": "صح أم خطأ",
+  "type.puzzle": "ترتيب (Puzzle)",
+  "type.slider": "شريط أرقام (Slider)",
+  "type.poll": "استطلاع (Poll)",
+  "type.wordcloud": "سحابة كلمات",
+  "msg.qNew": "السؤال {n}: كمّل إعدادات السؤال.",
   "prop.time": "الوقت المحدد",
   "prop.points": "النقاط",
   "points.standard": "عادي",
@@ -1297,9 +1307,100 @@ function createBlankQuestion(type = "mcq") {
     image: null,
     timeLimit: 20,
     points: "standard",
-    answers: type === "tf" ? ["True", "False"] : ["", "", "", ""],
+    answers: defaultAnswers(type),
     correct: 0
   };
+}
+
+/* ===== أنواع الأسئلة الجديدة: puzzle / slider / poll / wordcloud ===== */
+const NEW_TYPES = ["puzzle", "slider", "poll", "wordcloud"];
+function defaultAnswers(type) {
+  if (type === "tf") return ["True", "False"];
+  if (type === "slider") return ["0", "100", "50", "0"];   // أدنى، أقصى، الصحيحة، السماحية
+  if (type === "wordcloud") return [];
+  return ["", "", "", ""];
+}
+const typeLabel = (type) => (type === "tf" ? t("slide.tf") : NEW_TYPES.includes(type) ? t("type." + type) : t("slide.quiz"));
+const kqAr = () => currentLang === "ar";
+
+function ensureTypeOptions() {
+  const sel = $("prop-question-type");
+  if (!sel) return;
+  let added = false;
+  NEW_TYPES.forEach((v) => {
+    if ([...sel.options].some((o) => o.value === v)) return;
+    const o = new Option(t("type." + v), v);
+    o.setAttribute("data-i18n", "type." + v);
+    sel.add(o);
+    added = true;
+  });
+  if (added && typeof syncAllStudioSelects === "function") syncAllStudioSelects();
+}
+
+function injectTypesCss() {
+  if (document.getElementById("kq-types-css")) return;
+  const st = document.createElement("style");
+  st.id = "kq-types-css";
+  st.textContent = `
+    .canvas-answers-grid.mode-puzzle .correct-tick,
+    .canvas-answers-grid.mode-slider .correct-tick,
+    .canvas-answers-grid.mode-poll .correct-tick { display: none !important; }
+    .canvas-answers-grid.mode-wc { display: none !important; }
+    .canvas-answers-grid.mode-slider .shape { font-size: 13px; font-weight: 800; min-width: 46px; text-align: center; }
+    .canvas-answers-grid.mode-puzzle .shape { font-size: 22px; font-weight: 900; }
+    .kq-type-hint { width: 100%; max-width: 800px; margin: 0 0 10px; padding: 10px 14px; border-radius: 10px;
+      background: rgba(244,180,26,.14); border: 1px dashed rgba(244,180,26,.7); font-weight: 700; font-size: 14px; line-height: 1.6; }
+    .kq-type-hint:empty { display: none; }
+  `;
+  document.head.appendChild(st);
+}
+
+function typeHintText(type) {
+  const ar = kqAr();
+  if (type === "puzzle") return ar ? "اكتب العناصر بالترتيب الصحيح (من 1 لـ 4). هتظهر للاعبين مخلوطة وهم يرتبوها." : "Type the items in the CORRECT order. Players see them shuffled and must reorder.";
+  if (type === "slider") return ar ? "اكتب: الحد الأدنى، الحد الأقصى، الإجابة الصحيحة، والسماحية (±). النقاط بتزيد كل ما اللاعب يقرّب." : "Enter: minimum, maximum, correct value and tolerance (±). Closer answers earn more points.";
+  if (type === "poll") return ar ? "استطلاع رأي: اكتب من 2 لـ 4 اختيارات. مفيش إجابة صح ولا نقاط." : "Poll: 2–4 options. No right answer and no points.";
+  if (type === "wordcloud") return ar ? "سحابة كلمات: اللاعبين بيكتبوا كلمة، والكلمات الأكتر تكرار بتظهر أكبر. مفيش نقاط." : "Word cloud: players type a word; frequent words appear bigger. No points.";
+  return "";
+}
+
+function applyTypeMode(q) {
+  const grid = $("canvas-answers-grid");
+  if (!grid) return;
+  injectTypesCss();
+  const type = q.type;
+  ["puzzle", "slider", "poll"].forEach((m) => grid.classList.toggle("mode-" + m, type === m));
+  grid.classList.toggle("mode-wc", type === "wordcloud");
+  grid.classList.toggle("mode-tf", type === "tf");
+  grid.classList.toggle("mode-mcq", type === "mcq");
+
+  let hint = document.getElementById("kq-type-hint");
+  if (!hint) {
+    hint = document.createElement("div");
+    hint.id = "kq-type-hint";
+    hint.className = "kq-type-hint";
+    grid.parentNode.insertBefore(hint, grid);
+  }
+  hint.textContent = typeHintText(type);
+
+  const sliderPh = kqAr() ? ["الحد الأدنى", "الحد الأقصى", "الإجابة الصحيحة", "السماحية ±"] : ["Minimum", "Maximum", "Correct value", "Tolerance ±"];
+  const sliderShape = ["MIN", "MAX", "✓", "±"];
+  for (let i = 0; i < 4; i++) {
+    const input = $(`ans-text-${i}`);
+    const card = input?.closest(".answer-card");
+    const shape = card?.querySelector(".shape");
+    if (!input || !shape) continue;
+    if (input.dataset.ph0 === undefined) { input.dataset.ph0 = input.placeholder; shape.dataset.sh0 = shape.textContent; }
+    if (type === "slider") {
+      input.type = "number"; input.step = "any";
+      input.placeholder = sliderPh[i];
+      shape.textContent = sliderShape[i];
+    } else {
+      input.type = "text"; input.removeAttribute("step");
+      input.placeholder = input.dataset.ph0;
+      shape.textContent = type === "puzzle" ? String(i + 1) : shape.dataset.sh0;
+    }
+  }
 }
 
 function createBlankQuiz() {
@@ -1350,7 +1451,7 @@ function renderSlidesList() {
   container.innerHTML = studioQuiz.questions.map((q, idx) => `
     <div class="slide-card ${idx === activeQuestionIndex ? "active" : ""}" data-slide-index="${idx}" draggable="true">
       <div class="slide-header">
-        <span>${idx + 1} ${q.type === "tf" ? t("slide.tf") : t("slide.quiz")}</span>
+        <span>${idx + 1} ${typeLabel(q.type)}</span>
         <span>⏱ ${t("slide.sec", { n: q.timeLimit })}</span>
       </div>
       <div class="slide-title">${escapeHTML(q.text || t("slide.question"))}</div>
@@ -1388,6 +1489,7 @@ function loadQuestionToCanvas(index) {
   const q = studioQuiz.questions[index];
 
   if ($("canvas-question-text")) $("canvas-question-text").value = q.text || "";
+  ensureTypeOptions();
   if ($("prop-question-type")) $("prop-question-type").value = q.type || "mcq";
   ensureTimeOption(Number(q.timeLimit) || 20);
   if ($("prop-time-limit")) $("prop-time-limit").value = String(q.timeLimit || 20);
@@ -1409,11 +1511,7 @@ function loadQuestionToCanvas(index) {
   if ($("question-image-preview")) $("question-image-preview").src = q.image || "";
 
   const isTF = q.type === "tf";
-  const grid = $("canvas-answers-grid");
-  if (grid) {
-    grid.classList.toggle("mode-tf", isTF);
-    grid.classList.toggle("mode-mcq", !isTF);
-  }
+  applyTypeMode(q);
 
   for (let i = 0; i < 4; i++) {
     const input = $(`ans-text-${i}`);
@@ -1440,6 +1538,8 @@ function syncCurrentQuestionFromInputs() {
   if (q.type === "tf") {
     q.answers = ["True", "False"];
     if (q.correct > 1) q.correct = 0;
+  } else if (q.type === "wordcloud") {
+    q.answers = [];
   } else {
     q.answers = [0, 1, 2, 3].map((i) => $(`ans-text-${i}`)?.value.trim() || "");
   }
@@ -1454,6 +1554,20 @@ function findQuizProblem(quiz) {
     const q = quiz.questions[i];
     const n = i + 1;
     if (!q.text) return { index: i, message: t("msg.qText", { n }) };
+    if (q.type === "wordcloud") continue;
+    if (q.type === "slider") {
+      const [mn, mx, cr, tol] = q.answers.map((a) => Number(String(a).trim() === "" ? NaN : a));
+      const ok = [mn, mx, cr, tol].every(Number.isFinite) && mn < mx && cr >= mn && cr <= mx && tol >= 0;
+      if (!ok) return { index: i, message: kqAr()
+        ? `السؤال ${n}: الشريط محتاج أدنى < أقصى، والإجابة الصحيحة بينهم، والسماحية ≥ 0.`
+        : `Question ${n}: slider needs min < max, a correct value between them, and tolerance ≥ 0.` };
+      continue;
+    }
+    if (q.type === "puzzle" || q.type === "poll") {
+      if (q.answers.filter((a) => a).length < 2) return { index: i, message: kqAr()
+        ? `السؤال ${n}: اكتب اختيارين على الأقل.` : `Question ${n}: enter at least 2 options.` };
+      continue;
+    }
     if (q.type !== "tf" && q.answers.some((a) => !a)) {
       return { index: i, message: t("msg.qAnswers", { n }) };
     }
@@ -1628,9 +1742,11 @@ function bindStudio() {
     const q = studioQuiz.questions[activeQuestionIndex];
     const newType = e.target.value;
     if (q.type === newType) return;
+    const textKinds = ["mcq", "puzzle", "poll"];
+    const keep = textKinds.includes(q.type) && textKinds.includes(newType);
     q.type = newType;
-    q.answers = newType === "tf" ? ["True", "False"] : ["", "", "", ""];
-    q.correct = 0;
+    if (!keep) { q.answers = defaultAnswers(newType); q.correct = 0; }
+    if (newType !== "mcq" && newType !== "tf") q.correct = 0;
     markDirty();
     loadQuestionToCanvas(activeQuestionIndex);
   });

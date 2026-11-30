@@ -1452,16 +1452,13 @@
     "del-church": async (b) => {
       const c = churchById(b.dataset.id);
       if (!c) return;
-      if (!(await askConfirm(tr(`مسح كنيسة «${c.name}» نهائياً؟ هتتمسح كل بياناتها (الأعضاء والحضور والافتقاد والإيفنتات) ومينفعش ترجعها.`, `Permanently delete "${c.name}"? All its members, attendance, follow-up and events will be removed. This cannot be undone.`), tr("مسح نهائي", "Delete forever")))) return;
-      // تأكيد تاني بكتابة اسم الكنيسة
-      const typed = window.prompt(tr(`للتأكيد اكتب اسم الكنيسة بالظبط:\n${c.name}`, `To confirm, type the church name exactly:\n${c.name}`));
-      if (typed == null) return;
-      if (typed.trim() !== String(c.name).trim()) { say(tr("الاسم مش مطابق، اتلغى المسح.", "Name doesn't match. Deletion cancelled.")); return; }
+      // مسح مؤقت بس (الكنيسة بتبقى Not active). المسح النهائي من صفحة Manage Roles.
+      if (!(await askConfirm(tr(`مسح «${c.name}»؟ هتختفي من الموقع وتقدر ترجّعها من «Not active» في صفحة Manage Roles.`, `Delete "${c.name}"? It will be hidden and can be restored from “Not active” in Manage Roles.`), tr("مسح", "Delete")))) return;
       b.disabled = true;
       try {
         await api(`/Churches/${c.id}`, { method: "DELETE" });
         if (String(S.churchId) === String(c.id)) { S.churchId = ""; S.stageSel = null; localStorage.removeItem("kcChurch"); }
-        say(tr("تم مسح الكنيسة ✓", "Church deleted ✓"));
+        say(tr("تم المسح — الكنيسة بقت Not active ✓", "Deleted — the church is now inactive ✓"));
         reload();
       } catch (err) {
         b.disabled = false;

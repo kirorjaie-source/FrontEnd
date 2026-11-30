@@ -17,6 +17,105 @@ let me = null;        // { playerId, nickname }
 let choices = [];     // [{ id, index }] للسؤال الحالي
 let answered = false;
 
+/* ---------------- أنواع الأسئلة الجديدة: Puzzle / Slider / Poll / Word cloud ---------------- */
+const escHtml = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[c]);
+const typeOf = (d) => String(d?.type ?? d?.questionType ?? "").toLowerCase();
+const SPECIAL = ["puzzle", "slider", "wordcloud"];
+const TYPE_BADGE = { puzzle: ["Puzzle", "⇅"], slider: ["Slider", "⇔"], poll: ["Poll", "▤"], wordcloud: ["Word cloud", "☁"], truefalse: ["True / False", "◐"] };
+
+function injectKqCss() {
+  if (document.getElementById("kq-player-css")) return;
+  const st = document.createElement("style");
+  st.id = "kq-player-css";
+  st.textContent = `
+    #kq-extra { width: 100%; max-width: 520px; margin: 0 auto; padding: 8px 14px 24px; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; }
+    #kq-extra:empty { display: none; }
+    .kq-puz-item { display: flex; align-items: center; gap: 10px; padding: 12px 12px; border-radius: 12px; color: #fff; font-weight: 800; font-size: 1.05rem; box-shadow: 0 3px 0 rgba(0,0,0,.25); }
+    .kq-puz-item.c0 { background: #E21B3C; } .kq-puz-item.c1 { background: #1368CE; }
+    .kq-puz-item.c2 { background: #D89E00; } .kq-puz-item.c3 { background: #26890C; }
+    .kq-puz-n { width: 30px; height: 30px; border-radius: 50%; background: rgba(0,0,0,.28); display: grid; place-items: center; flex-shrink: 0; }
+    .kq-puz-t { flex: 1; word-break: break-word; }
+    .kq-puz-mv { display: flex; gap: 6px; }
+    .kq-puz-mv button { width: 38px; height: 38px; border: none; border-radius: 8px; background: rgba(255,255,255,.9); color: #222; font-size: 16px; font-weight: 900; cursor: pointer; }
+    .kq-puz-mv button:disabled { opacity: .35; }
+    .kq-submit { padding: 14px; border: none; border-radius: 12px; background: #F4B41A; color: #0B1E36; font: 900 1.1rem 'Montserrat', sans-serif; cursor: pointer; box-shadow: 0 4px 0 rgba(0,0,0,.3); }
+    .kq-submit:disabled { opacity: .5; }
+    .kq-slider-val { text-align: center; font: 900 3rem 'Montserrat', sans-serif; color: #fff; }
+    .kq-slider-range { display: flex; justify-content: space-between; color: #fff; opacity: .85; font-weight: 700; }
+    .kq-slider { width: 100%; height: 44px; accent-color: #F4B41A; }
+    .kq-word { width: 100%; padding: 14px; font-size: 1.2rem; border-radius: 12px; border: 3px solid #fff; box-sizing: border-box; text-align: center; font-weight: 700; }
+  `;
+  document.head.appendChild(st);
+}
+
+function extraBox() {
+  let b = $("kq-extra");
+  if (!b) {
+    injectKqCss();
+    b = document.createElement("div");
+    b.id = "kq-extra";
+    $("answer-pad")?.appendChild(b);
+  }
+  return b;
+}
+
+async function sendSpecial(method, arg) {
+  if (answered) return;
+  answered = true;
+  extraBox().querySelectorAll("button, input").forEach((el) => { el.disabled = true; });
+  try {
+    await Api.realtime.invoke(method, arg);
+    showWaiting("Answer sent!", "Waiting for other players...");
+  } catch (err) {
+    console.error(method + " failed:", err);
+    showWaiting("Oops!", err.message || "Could not send your answer.");
+  }
+}
+
+function drawPuzzle(box, items) {
+  box.innerHTML =
+    items.map((c, i) => `
+      <div class="kq-puz-item c${i % 4}">
+        <span class="kq-puz-n">${i + 1}</span><span class="kq-puz-t">${escHtml(c.text)}</span>
+        <span class="kq-puz-mv">
+          <button type="button" data-i="${i}" data-mv="-1" ${i === 0 ? "disabled" : ""}>▲</button>
+          <button type="button" data-i="${i}" data-mv="1" ${i === items.length - 1 ? "disabled" : ""}>▼</button>
+        </span>
+      </div>`).join("") +
+    `<button type="button" class="kq-submit" id="kq-send">OK ✓</button>`;
+  box.querySelectorAll("[data-mv]").forEach((b) => b.addEventListener("click", () => {
+    const i = Number(b.dataset.i), j = i + Number(b.dataset.mv);
+    if (j < 0 || j >= items.length) return;
+    [items[i], items[j]] = [items[j], items[i]];
+    drawPuzzle(box, items);
+  }));
+  $("kq-send")?.addEventListener("click", () => sendSpecial("SubmitOrder", items.map((c) => Number(c.id))));
+}
+
+function drawSlider(box, d) {
+  const min = Number(d.min ?? 0), max = Number(d.max ?? 100);
+  const range = Math.max(1, max - min);
+  const step = Number.isInteger(min) && Number.isInteger(max) && range <= 2000 ? 1 : range / 1000;
+  const mid = Math.round((min + range / 2) / step) * step;
+  box.innerHTML = `
+    <div class="kq-slider-val" id="kq-sv">${mid}</div>
+    <input type="range" class="kq-slider" id="kq-sr" min="${min}" max="${max}" step="${step}" value="${mid}">
+    <div class="kq-slider-range"><span>${min}</span><span>${max}</span></div>
+    <button type="button" class="kq-submit" id="kq-send">OK ✓</button>`;
+  const r = $("kq-sr");
+  r.addEventListener("input", () => { $("kq-sv").textContent = r.value; });
+  $("kq-send").addEventListener("click", () => sendSpecial("SubmitNumber", Number(r.value)));
+}
+
+function drawWord(box) {
+  box.innerHTML = `
+    <input type="text" class="kq-word" id="kq-wi" maxlength="30" placeholder="..." autocomplete="off">
+    <button type="button" class="kq-submit" id="kq-send">OK ✓</button>`;
+  const send = () => { const v = $("kq-wi").value.trim(); if (v) sendSpecial("SubmitText", v); };
+  $("kq-send").addEventListener("click", send);
+  $("kq-wi").addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+}
+
 /* ---------------- الشخصية ---------------- */
 const AVATAR_KEY = "kokAvatar";
 let selectedAvatar = localStorage.getItem(AVATAR_KEY) || (window.Kok?.DEFAULT_AVATAR ?? "fox");
@@ -96,7 +195,8 @@ function parseChoice(c, i) {
   const vals = Object.values(c ?? {});
   return {
     id: c?.id ?? c?.answerId ?? c?.choiceId ?? c?.optionId ?? vals[0],
-    index: c?.index ?? c?.slot ?? c?.order ?? c?.position ?? i
+    index: c?.index ?? c?.slot ?? c?.order ?? c?.position ?? i,
+    text: c?.text ?? ""
   };
 }
 
@@ -111,7 +211,19 @@ function onQuestion(d) {
   answered = false;
 
   if ($("pad-q-num")) $("pad-q-num").textContent = d.number ?? "";
-  if ($("pad-q-type")) $("pad-q-type").textContent = choices.length === 2 ? "True / False" : "Quiz";
+  const ty = typeOf(d);
+  const badge = TYPE_BADGE[ty] || [choices.length === 2 ? "True / False" : "Quiz", null];
+  if ($("pad-q-type")) $("pad-q-type").textContent = badge[0];
+  if (badge[1] && $("pad-q-icon")) $("pad-q-icon").textContent = badge[1];
+
+  const special = SPECIAL.includes(ty);
+  const grid = $("pad-grid");
+  if (grid) grid.style.display = special ? "none" : "";
+  const box = extraBox();
+  box.innerHTML = "";
+  if (ty === "puzzle") drawPuzzle(box, choices.map((c) => ({ id: c.id, text: c.text })));
+  else if (ty === "slider") drawSlider(box, d);
+  else if (ty === "wordcloud") drawWord(box);
 
   document.querySelectorAll("#pad-grid .pad-btn").forEach((btn) => {
     const choice = choices[Number(btn.dataset.index)];
@@ -134,16 +246,23 @@ function onReveal(d) {
   const banner = $("result-banner");
   const wasAnswered = d.answered ?? false;
 
+  const ty = typeOf(d);
+  const unscored = ty === "poll" || ty === "wordcloud";
+  const partial = !d.isCorrect && (d.pointsEarned ?? 0) > 0;
   if (banner) {
-    banner.textContent = !wasAnswered ? "Time's up" : d.isCorrect ? "Correct" : "Incorrect";
-    banner.style.background = !wasAnswered ? COLORS.none : d.isCorrect ? COLORS.correct : COLORS.wrong;
+    banner.textContent = unscored ? (wasAnswered ? "Thanks!" : "Time's up")
+      : !wasAnswered ? "Time's up" : d.isCorrect ? "Correct" : partial ? "Almost!" : "Incorrect";
+    banner.style.background = unscored ? (wasAnswered ? COLORS.over : COLORS.none)
+      : !wasAnswered ? COLORS.none : d.isCorrect ? COLORS.correct : partial ? COLORS.over : COLORS.wrong;
     banner.style.color = "#fff";
   }
+  const gainBox = $("score-gained-text")?.parentElement;
+  if (gainBox) gainBox.style.display = unscored ? "none" : "";
   if ($("score-gained-text")) $("score-gained-text").textContent = `+ ${d.pointsEarned ?? 0}`;
 
   const streak = d.streak > 1 ? `  🔥 ${d.streak}` : "";
   if ($("podium-text")) {
-    $("podium-text").textContent = `You're #${d.rank} of ${d.playersCount}${streak}`;
+    $("podium-text").textContent = (d.note ? d.note + " · " : "") + `You're #${d.rank} of ${d.playersCount}${streak}`;
   }
   setFooterScore(d.totalScore ?? 0);
   show("result-card");
