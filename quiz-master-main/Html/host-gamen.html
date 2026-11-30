@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <title>Host Game | Kokquiz</title>
   <link href="https://fonts.googleapis.com/css2?family=Pacifico&family=Montserrat:wght@700;800;900&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
@@ -410,6 +410,61 @@
       #screen-active-question.has-image #q-media-container #q-image {
         max-height: 32vh !important;
       }
+    }
+
+    /* ============================================================
+       تابلت / شاشات عريضة وقصيرة (landscape): نضغط الأبعاد عشان كل
+       الاختيارات الأربعة تبان من غير سكرول. لازم يفضل آخر قاعدة.
+       ============================================================ */
+    @media (min-width: 681px) and (max-height: 820px) {
+      .game-header { padding: 6px 18px !important; }
+
+      #screen-active-question {
+        padding: 8px 18px 12px !important;
+        gap: 8px !important;
+      }
+
+      #screen-active-question .q-header { padding: 8px 18px !important; border-radius: 12px !important; }
+      #screen-active-question .q-header h1 { font-size: clamp(1rem, 2vw, 1.35rem) !important; }
+
+      #screen-active-question .timer-wrapper .timer-circle {
+        width: 80px !important;
+        height: 80px !important;
+        font-size: 2rem !important;
+        border-width: 6px !important;
+      }
+
+      #screen-active-question .answers-counter-wrapper { padding: 8px 14px !important; min-width: 84px !important; border-radius: 14px !important; }
+      #screen-active-question .answers-counter-wrapper #q-answers-count { font-size: 1.5rem !important; }
+
+      #q-media-container { min-height: 110px !important; padding: 10px 16px !important; border-radius: 18px !important; }
+      #q-media-container > div:not(#q-placeholder) { min-height: 80px !important; padding: 10px 16px !important; font-size: clamp(1.1rem, 2.2vw, 1.7rem) !important; }
+      #q-media-container #q-image { max-height: 22vh !important; }
+      #q-placeholder .kq-ph-logo { max-height: 44px !important; }
+
+      #screen-active-question.has-image #q-media-container { min-height: 120px !important; padding: 6px !important; }
+      #screen-active-question.has-image #q-media-container #q-image { max-height: 30vh !important; }
+
+      #host-answers-grid {
+        display: grid !important;
+        grid-template-columns: 1fr 1fr !important;
+        gap: 8px !important;
+        flex-shrink: 0 !important;
+      }
+
+      #host-answers-grid .ans-box {
+        min-height: 60px !important;
+        height: auto !important;
+        padding: 8px 14px !important;
+      }
+    }
+
+    /* شاشات قصيرة جداً (أقل من 560px ارتفاع) */
+    @media (min-width: 681px) and (max-height: 560px) {
+      #q-media-container { min-height: 80px !important; }
+      #q-media-container > div:not(#q-placeholder) { min-height: 56px !important; }
+      #screen-active-question .timer-wrapper .timer-circle { width: 64px !important; height: 64px !important; font-size: 1.6rem !important; }
+      #host-answers-grid .ans-box { min-height: 48px !important; padding: 6px 12px !important; }
     }
   </style>
 </head>
