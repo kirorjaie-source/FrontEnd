@@ -138,8 +138,12 @@
   }
 
   function mount() {
-    if (document.getElementById("kq-ina-btn")) return;
     injectStyles();
+    const existing = document.getElementById("kq-ina-btn");   // لو الزرار مكتوب في الـ HTML نربطه بس
+    if (existing) {
+      if (!existing.dataset.bound) { existing.dataset.bound = "1"; existing.addEventListener("click", openInactive); }
+      return;
+    }
     const btn = document.createElement("button");
     btn.type = "button";
     btn.id = "kq-ina-btn";
