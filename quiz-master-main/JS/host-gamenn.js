@@ -207,6 +207,27 @@ function extractStandings(d) {
   return [];
 }
 
+// لغة الموقع: من إعدادات الموقع لو موجودة، وإلا من حروف نص السؤال (عربي/إنجليزي)
+function siteLang() {
+  try {
+    const k = window.Kok;
+    const fromApi = (typeof k?.lang === "function" ? k.lang() : k?.lang) || (typeof k?.getLang === "function" ? k.getLang() : "");
+    const fromStore = ["lang", "language", "siteLang", "kokLang", "kok_lang", "churchQuizLang"]
+      .map((key) => localStorage.getItem(key)).find(Boolean);
+    const v = String(fromApi || fromStore || "").toLowerCase();
+    if (v.startsWith("ar")) return "ar";
+    if (v.startsWith("en")) return "en";
+  } catch (_) { /* تجاهل */ }
+  return /[\u0600-\u06FF]/.test(currentText) ? "ar" : "en";
+}
+
+const ORDER_LABELS = {
+  ar: ["صحيحة", "قريبة من الصح", "خاطئة"],
+  en: ["Correct", "Close", "Wrong"]
+};
+const ORDER_COLORS = ["#1f9d4a", "#e0a100", "#d6263b"];
+const ORDER_MARKS = ["✓", "≈", "✗"];
+
 // HostRevealDto: number, total, correctAnswerId, counts{answerId:count}, standings[], isLast
 function onReveal(d) {
   console.log("[host] Reveal", d);
@@ -214,68 +235,71 @@ function onReveal(d) {
   stopTimer();
   isLastQuestion = !!(d.isLast ?? d.last);
 
+  const standings = extractStandings(d);
   const correctId = d.correctAnswerId ?? d.correctId ?? d.correct;
   const counts = extractCounts(d);
-  const perSlot = [0, 1, 2, 3].map((i) => Number(counts[currentChoices[i]?.id] ?? 0));
-  const max = Math.max(1, ...perSlot);
+  let perSlot = [0, 1, 2, 3].map((i) => Number(counts[currentChoices[i]?.id] ?? 0));
+
+  // أسئلة الترتيب: 3 أعمدة (صح / قريب / غلط) بدل أعمدة الاختيارات
+  const isOrdering = /order|sort|arrange|sequence|رتب/i.test(currentType)
+    || (perSlot.every((n) => n === 0) && lastAnswered > 0);
+  let labels = [], marks = [], colors = [], visible = 4;
+
+  if (isOrdering) {
+    const num = (v) => (v === undefined || v === null || typeof v === "object" ? undefined : Number(v));
+    let correct = num(pick(d, "correctCount", "correctAnswers", "correctPlayers", "numCorrect", "rightCount", "correctPlayersCount"));
+    let partial = num(pick(d, "partialCount", "partialCorrect", "partiallyCorrect", "partialAnswers", "almostCorrect", "nearCorrect", "closeCount", "closeAnswers"));
+    let wrong = num(pick(d, "wrongCount", "incorrectCount", "wrongAnswers", "incorrectAnswers", "wrongPlayers"));
+    if (correct === undefined) correct = standings.filter((s) => Number(pick(s, "pointsEarned")) > 0).length;
+    if (partial === undefined) partial = 0;   // السيرفر لازم يبعتها (partialCount) عشان تظهر
+    const total = Number(pick(d, "answeredCount", "totalAnswers", "answered")) || lastAnswered || (correct + partial + (wrong || 0));
+    if (wrong === undefined) wrong = Math.max(0, total - correct - partial);
+    perSlot = [correct, partial, wrong, 0];
+    labels = ORDER_LABELS[siteLang()];
+    marks = ORDER_MARKS;
+    colors = ORDER_COLORS;
+    visible = 3;
+  }
+
+  const max = Math.max(1, ...perSlot.slice(0, visible));
+  const maxBar = Math.max(110, Math.min(Math.round(window.innerHeight * 0.4), 380));
 
   if ($("result-q-text")) {
     $("result-q-text").textContent = currentText;
     $("result-q-text").style.display = "";
   }
 
+  const bars = [];
   for (let i = 0; i < 4; i++) {
     const bar = $(`bar-${i}`);
     if (!bar) continue;
     const wrap = bar.closest(".bar-wrapper");
     const choice = currentChoices[i];
+    const show = isOrdering ? i < visible : !!choice;
+    const isCorrect = isOrdering ? i === 0 : !!choice && choice.id === correctId;
+
     if (wrap) {
-      wrap.style.display = choice ? "" : "none";
-      wrap.style.opacity = choice && choice.id === correctId ? "1" : "0.4";
+      wrap.style.display = show ? "" : "none";
+      wrap.style.opacity = isOrdering || isCorrect ? "1" : "0.4";
       const base = wrap.querySelector(".bar-base");
-      if (base) base.textContent = SHAPES[i] + (choice && choice.id === correctId ? " ✓" : "");
-    }
-    // أقصى ارتفاع للعمود حسب ارتفاع الشاشة (بدل رقم ثابت 220)
-    const maxBar = Math.max(110, Math.min(Math.round(window.innerHeight * 0.4), 380));
-    bar.style.height = `${Math.max(8, Math.round((perSlot[i] / max) * maxBar))}px`;
-    if (wrap) {
+      if (base) base.textContent = isOrdering ? marks[i] || "" : SHAPES[i] + (isCorrect ? " ✓" : "");
       let lab = wrap.querySelector(".bar-label");
       if (!lab) { lab = document.createElement("div"); lab.className = "bar-label"; wrap.appendChild(lab); }
-      lab.textContent = choice ? choice.text : "";
+      lab.textContent = isOrdering ? labels[i] || "" : (choice ? choice.text : "");
     }
+    // لون العمود: ألوان الترتيب أو الألوان الأصلية بتاعة الاختيارات
+    bar.style.background = isOrdering ? colors[i] || "" : "";
     if ($(`count-${i}`)) $(`count-${i}`).textContent = perSlot[i];
-  }
-  const standings = extractStandings(d);
 
-  // ---- أسئلة الترتيب (أو أي سؤال أعداده مش مربوطة بالاختيارات): نعرض "كام واحد جاوب صح" ----
-  const isOrdering = /order|sort|arrange|sequence|رتب/i.test(currentType);
-  const countsEmpty = perSlot.every((n) => n === 0);
-  const chart = document.querySelector("#screen-results .chart-container");
-  const summary = $("result-summary");
-  if (summary) {
-    if (isOrdering || (countsEmpty && lastAnswered > 0)) {
-      const num = (v) => (v === undefined || v === null || typeof v === "object" ? undefined : Number(v));
-      let correct = num(pick(d, "correctCount", "correctAnswers", "correctPlayers", "numCorrect", "rightCount", "correctPlayersCount"));
-      let partial = num(pick(d, "partialCount", "partialCorrect", "partiallyCorrect", "partialAnswers", "almostCorrect", "nearCorrect", "closeCount", "closeAnswers"));
-      let wrong = num(pick(d, "wrongCount", "incorrectCount", "wrongAnswers", "incorrectAnswers", "wrongPlayers"));
-      if (correct === undefined) {
-        // fallback: نعدّ اللي خدوا نقاط في السؤال ده من الـ standings
-        correct = standings.filter((s) => Number(pick(s, "pointsEarned")) > 0).length;
-      }
-      if (partial === undefined) partial = 0;   // السيرفر لازم يبعتها (partialCount) عشان تظهر
-      const total = Number(pick(d, "answeredCount", "totalAnswers", "answered")) || lastAnswered || (correct + partial + (wrong || 0));
-      if (wrong === undefined) wrong = Math.max(0, total - correct - partial);
-      $("sum-correct").textContent = correct;
-      $("sum-partial").textContent = partial;
-      $("sum-wrong").textContent = wrong;
-      summary.classList.add("show");
-      if (chart) chart.classList.add("chart-off");
-    } else {
-      summary.classList.remove("show");
-      if (chart) chart.classList.remove("chart-off");
-    }
+    bar.style.height = "8px";   // نبدأ من تحت عشان العمود يطلع بأنيميشن
+    bars.push({ bar, h: Math.max(8, Math.round((perSlot[i] / max) * maxBar)) });
   }
+
   showScreen("screen-results");
+  void document.body.offsetHeight;   // reflow: يخلّي الـ transition يشتغل بعد ما الشاشة تظهر
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    bars.forEach(({ bar, h }) => { bar.style.height = `${h}px`; });
+  }));
 
   clearTimeout(revealTimer);
   revealTimer = setTimeout(() => {
