@@ -254,21 +254,25 @@ function onReveal(d) {
   const summary = $("result-summary");
   if (summary) {
     if (isOrdering || (countsEmpty && lastAnswered > 0)) {
-      let correct = pick(d, "correctCount", "correctAnswers", "correctPlayers", "numCorrect", "rightCount", "correctPlayersCount");
-      if (correct === undefined || typeof correct === "object") {
+      const num = (v) => (v === undefined || v === null || typeof v === "object" ? undefined : Number(v));
+      let correct = num(pick(d, "correctCount", "correctAnswers", "correctPlayers", "numCorrect", "rightCount", "correctPlayersCount"));
+      let partial = num(pick(d, "partialCount", "partialCorrect", "partiallyCorrect", "partialAnswers", "almostCorrect", "nearCorrect", "closeCount", "closeAnswers"));
+      let wrong = num(pick(d, "wrongCount", "incorrectCount", "wrongAnswers", "incorrectAnswers", "wrongPlayers"));
+      if (correct === undefined) {
         // fallback: نعدّ اللي خدوا نقاط في السؤال ده من الـ standings
         correct = standings.filter((s) => Number(pick(s, "pointsEarned")) > 0).length;
       }
-      correct = Number(correct) || 0;
-      const total = Number(pick(d, "answeredCount", "totalAnswers", "answered")) || lastAnswered || correct;
-      const wrong = Math.max(0, total - correct);
+      if (partial === undefined) partial = 0;   // السيرفر لازم يبعتها (partialCount) عشان تظهر
+      const total = Number(pick(d, "answeredCount", "totalAnswers", "answered")) || lastAnswered || (correct + partial + (wrong || 0));
+      if (wrong === undefined) wrong = Math.max(0, total - correct - partial);
       $("sum-correct").textContent = correct;
+      $("sum-partial").textContent = partial;
       $("sum-wrong").textContent = wrong;
-      summary.style.display = "flex";
-      if (chart) chart.style.display = "none";
+      summary.classList.add("show");
+      if (chart) chart.classList.add("chart-off");
     } else {
-      summary.style.display = "none";
-      if (chart) chart.style.display = "";
+      summary.classList.remove("show");
+      if (chart) chart.classList.remove("chart-off");
     }
   }
   showScreen("screen-results");
