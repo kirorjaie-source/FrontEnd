@@ -235,7 +235,14 @@ function onReveal(d) {
       const base = wrap.querySelector(".bar-base");
       if (base) base.textContent = SHAPES[i] + (choice && choice.id === correctId ? " ✓" : "");
     }
-    bar.style.height = `${Math.max(8, Math.round((perSlot[i] / max) * 220))}px`;
+    // أقصى ارتفاع للعمود حسب ارتفاع الشاشة (بدل رقم ثابت 220)
+    const maxBar = Math.max(110, Math.min(Math.round(window.innerHeight * 0.4), 380));
+    bar.style.height = `${Math.max(8, Math.round((perSlot[i] / max) * maxBar))}px`;
+    if (wrap) {
+      let lab = wrap.querySelector(".bar-label");
+      if (!lab) { lab = document.createElement("div"); lab.className = "bar-label"; wrap.appendChild(lab); }
+      lab.textContent = choice ? choice.text : "";
+    }
     if ($(`count-${i}`)) $(`count-${i}`).textContent = perSlot[i];
   }
   const standings = extractStandings(d);
