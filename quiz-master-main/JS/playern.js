@@ -35,9 +35,11 @@ function injectKqCss() {
     .kq-puz-item.c2 { background: #D89E00; } .kq-puz-item.c3 { background: #26890C; }
     .kq-puz-n { width: 30px; height: 30px; border-radius: 50%; background: rgba(0,0,0,.28); display: grid; place-items: center; flex-shrink: 0; }
     .kq-puz-t { flex: 1; word-break: break-word; }
-    .kq-puz-mv { display: flex; gap: 6px; }
-    .kq-puz-mv button { width: 38px; height: 38px; border: none; border-radius: 8px; background: rgba(255,255,255,.9); color: #222; font-size: 16px; font-weight: 900; cursor: pointer; }
-    .kq-puz-mv button:disabled { opacity: .35; }
+    .kq-pz-list { display: flex; flex-direction: column; gap: 10px; }
+    .kq-puz-item { touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; position: relative; transition: box-shadow .15s; }
+    .kq-puz-item.dragging { z-index: 5; box-shadow: 0 14px 28px rgba(0,0,0,.45); cursor: grabbing; transition: none; }
+    .kq-puz-grip { font-size: 22px; opacity: .85; padding: 0 6px; }
+    .kq-puz-tip { text-align: center; color: #fff; opacity: .85; font-weight: 700; font-size: .9rem; }
     .kq-submit { padding: 14px; border: none; border-radius: 12px; background: #F4B41A; color: #0B1E36; font: 900 1.1rem 'Montserrat', sans-serif; cursor: pointer; box-shadow: 0 4px 0 rgba(0,0,0,.3); }
     .kq-submit:disabled { opacity: .5; }
     .kq-slider-val { text-align: center; font: 900 3rem 'Montserrat', sans-serif; color: #fff; }
@@ -74,22 +76,60 @@ async function sendSpecial(method, arg) {
 
 function drawPuzzle(box, items) {
   box.innerHTML =
+    `<div class="kq-pz-list" id="kq-pz-list">` +
     items.map((c, i) => `
-      <div class="kq-puz-item c${i % 4}">
+      <div class="kq-puz-item c${i % 4}" data-id="${escHtml(c.id)}">
         <span class="kq-puz-n">${i + 1}</span><span class="kq-puz-t">${escHtml(c.text)}</span>
-        <span class="kq-puz-mv">
-          <button type="button" data-i="${i}" data-mv="-1" ${i === 0 ? "disabled" : ""}>▲</button>
-          <button type="button" data-i="${i}" data-mv="1" ${i === items.length - 1 ? "disabled" : ""}>▼</button>
-        </span>
+        <span class="kq-puz-grip" aria-hidden="true">☰</span>
       </div>`).join("") +
+    `</div><div class="kq-puz-tip">اسحب العنصر لفوق أو لتحت · Drag to reorder</div>` +
     `<button type="button" class="kq-submit" id="kq-send">OK ✓</button>`;
-  box.querySelectorAll("[data-mv]").forEach((b) => b.addEventListener("click", () => {
-    const i = Number(b.dataset.i), j = i + Number(b.dataset.mv);
-    if (j < 0 || j >= items.length) return;
-    [items[i], items[j]] = [items[j], items[i]];
-    drawPuzzle(box, items);
-  }));
-  $("kq-send")?.addEventListener("click", () => sendSpecial("SubmitOrder", items.map((c) => Number(c.id))));
+
+  const list = $("kq-pz-list");
+  const renumber = () => list.querySelectorAll(".kq-puz-item").forEach((el, i) => { el.querySelector(".kq-puz-n").textContent = i + 1; });
+
+  let drag = null;
+  list.addEventListener("pointerdown", (e) => {
+    const el = e.target.closest(".kq-puz-item");
+    if (!el || answered) return;
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    el.classList.add("dragging");
+    drag = { el, startY: e.clientY, id: e.pointerId };
+  });
+  list.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const el = drag.el;
+    el.style.transform = `translateY(${e.clientY - drag.startY}px) scale(1.03)`;
+    const mid = (n) => { const r = n.getBoundingClientRect(); return r.top + r.height / 2; };
+    const center = mid(el);
+    let moved = true;
+    while (moved) {          // نبدّل مع الجار لما نعدّي نصه
+      moved = false;
+      const next = el.nextElementSibling, prev = el.previousElementSibling;
+      const before = el.offsetTop;
+      if (next && center > mid(next)) { list.insertBefore(next, el); moved = true; }
+      else if (prev && center < mid(prev)) { list.insertBefore(el, prev); moved = true; }
+      if (moved) {
+        drag.startY += el.offsetTop - before;                  // نعوّض قفزة المكان عشان العنصر يفضل تحت صوابعك
+        el.style.transform = `translateY(${e.clientY - drag.startY}px) scale(1.03)`;
+        renumber();
+        break;
+      }
+    }
+  });
+  const end = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag.el.classList.remove("dragging");
+    drag.el.style.transform = "";
+    drag = null;
+    renumber();
+  };
+  list.addEventListener("pointerup", end);
+  list.addEventListener("pointercancel", end);
+
+  $("kq-send")?.addEventListener("click", () =>
+    sendSpecial("SubmitOrder", [...list.querySelectorAll(".kq-puz-item")].map((el) => Number(el.dataset.id))));
 }
 
 function drawSlider(box, d) {

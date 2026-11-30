@@ -138,14 +138,22 @@
   }
 
   function mount() {
-    if (!isAdmin() || document.getElementById("kq-ina-btn")) return;
+    if (document.getElementById("kq-ina-btn")) return;
     injectStyles();
     const btn = document.createElement("button");
     btn.type = "button";
     btn.id = "kq-ina-btn";
-    btn.className = "kq-ina-btn";
     btn.textContent = "🗂 Not active";
     btn.addEventListener("click", openInactive);
+    // الأفضل: جنب زرار "إضافة كنيسة" في صفحة Manage Roles (والسيرفر هو اللي بيرفض لو مش أدمن)
+    const addBtn = document.getElementById("openAddChurchBtn");
+    if (addBtn) {
+      btn.className = addBtn.className;
+      addBtn.parentNode.insertBefore(btn, addBtn);
+      return;
+    }
+    if (!isAdmin()) return;
+    btn.className = "kq-ina-btn";
     const host = document.querySelector("[data-inactive-slot]") || document.querySelector(".top-actions") || document.querySelector("header") || document.querySelector("main") || document.body;
     host.prepend(btn);
   }
