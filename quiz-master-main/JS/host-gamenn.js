@@ -39,6 +39,21 @@ const avatarOf = (s) => {
   return window.Kok?.avatarEmoji?.(v) || AVATAR_MAP[v] || (/[^\x00-\x7F]/.test(v) ? v : "");
 };
 
+// ارتفاع الشاشة الفعلي (للتابلت): نحسبه بالـ JS عشان vh بيغلط مع شريط المتصفح
+function syncViewportVars() {
+  const root = document.documentElement.style;
+  const vh = window.visualViewport?.height || window.innerHeight;
+  root.setProperty("--app-h", `${Math.round(vh)}px`);
+  const hdr = document.querySelector(".game-header");
+  if (hdr) root.setProperty("--hdr-h", `${hdr.offsetHeight}px`);
+}
+syncViewportVars();
+window.addEventListener("DOMContentLoaded", syncViewportVars);
+window.addEventListener("load", syncViewportVars);
+window.addEventListener("resize", syncViewportVars);
+window.addEventListener("orientationchange", () => setTimeout(syncViewportVars, 250));
+window.visualViewport?.addEventListener("resize", syncViewportVars);
+
 let session = null;
 let currentChoices = [];   // [{ id, index, text }] للسؤال الحالي
 let currentText = "";
@@ -222,11 +237,11 @@ function siteLang() {
 }
 
 const ORDER_LABELS = {
-  ar: ["صحيحة", "قريبة من الصح", "خاطئة"],
-  en: ["Correct", "Close", "Wrong"]
+  ar: ["صحيحة", "خاطئة"],
+  en: ["Correct", "Wrong"]
 };
-const ORDER_COLORS = ["#1f9d4a", "#e0a100", "#d6263b"];
-const ORDER_MARKS = ["✓", "≈", "✗"];
+const ORDER_COLORS = ["#1f9d4a", "#d6263b"];
+const ORDER_MARKS = ["✓", "✗"];
 
 // HostRevealDto: number, total, correctAnswerId, counts{answerId:count}, standings[], isLast
 function onReveal(d) {
@@ -240,7 +255,7 @@ function onReveal(d) {
   const counts = extractCounts(d);
   let perSlot = [0, 1, 2, 3].map((i) => Number(counts[currentChoices[i]?.id] ?? 0));
 
-  // أسئلة الترتيب: 3 أعمدة (صح / قريب / غلط) بدل أعمدة الاختيارات
+  // أسئلة الترتيب: عمودين (صح / غلط) بدل أعمدة الاختيارات
   const isOrdering = /order|sort|arrange|sequence|رتب/i.test(currentType)
     || (perSlot.every((n) => n === 0) && lastAnswered > 0);
   let labels = [], marks = [], colors = [], visible = 4;
@@ -248,17 +263,15 @@ function onReveal(d) {
   if (isOrdering) {
     const num = (v) => (v === undefined || v === null || typeof v === "object" ? undefined : Number(v));
     let correct = num(pick(d, "correctCount", "correctAnswers", "correctPlayers", "numCorrect", "rightCount", "correctPlayersCount"));
-    let partial = num(pick(d, "partialCount", "partialCorrect", "partiallyCorrect", "partialAnswers", "almostCorrect", "nearCorrect", "closeCount", "closeAnswers"));
     let wrong = num(pick(d, "wrongCount", "incorrectCount", "wrongAnswers", "incorrectAnswers", "wrongPlayers"));
     if (correct === undefined) correct = standings.filter((s) => Number(pick(s, "pointsEarned")) > 0).length;
-    if (partial === undefined) partial = 0;   // السيرفر لازم يبعتها (partialCount) عشان تظهر
-    const total = Number(pick(d, "answeredCount", "totalAnswers", "answered")) || lastAnswered || (correct + partial + (wrong || 0));
-    if (wrong === undefined) wrong = Math.max(0, total - correct - partial);
-    perSlot = [correct, partial, wrong, 0];
+    const total = Number(pick(d, "answeredCount", "totalAnswers", "answered")) || lastAnswered || (correct + (wrong || 0));
+    if (wrong === undefined) wrong = Math.max(0, total - correct);
+    perSlot = [correct, wrong, 0, 0];
     labels = ORDER_LABELS[siteLang()];
     marks = ORDER_MARKS;
     colors = ORDER_COLORS;
-    visible = 3;
+    visible = 2;
   }
 
   const max = Math.max(1, ...perSlot.slice(0, visible));
