@@ -144,7 +144,7 @@
     if (S.cfg) return S.cfg[s.v] ?? 0;
     return s.n;
   };
-  const enabledStages = () => (S.cfg ? MAIN.filter((s) => s.v in S.cfg) : MAIN);
+  const enabledStages = () => (S.cfg ? MAIN.filter((s) => s.v in S.cfg || s.key === "external") : MAIN); // الخريجين بيظهروا دايمًا
   const stageLabel = (v, g) => {
     const s = findStage(v);
     if (!s) return String(v ?? "—");
