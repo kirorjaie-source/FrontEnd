@@ -24,7 +24,7 @@
 
   /* ============================================================
      ⚙ إعدادات الـ Enums — لازم تطابق الباك (Domain.Entities)
-     ChurchStage: KG=1, Primary=2, Preparatory=3, Secondary=4, University=5, External=6
+     ChurchStage: KG=1, Primary=2, Preparatory=3, Secondary=4, University=5, External=6, Graduate=7
      n = عدد الصفوف جوه المرحلة (الصف بيتبعت في حقل grade لوحده)
      ============================================================ */
   const ORD_AR = ["أولى", "تانية", "تالتة", "رابعة", "خامسة", "سادسة"];
@@ -34,7 +34,8 @@
     { v: 3, key: "preparatory", ar: "إعدادي", en: "Prep", n: 3 },
     { v: 4, key: "secondary", ar: "ثانوي", en: "Secondary", n: 3 },
     { v: 5, key: "university", ar: "جامعة", en: "University", n: 0 },
-    { v: 6, key: "external", ar: "خريجين", en: "Graduates", n: 0 }
+    { v: 6, key: "external", ar: "خارجي", en: "External", n: 0 },
+    { v: 7, key: "graduate", ar: "خريجين", en: "Graduate", n: 0 }
   ];
   const STATUSES = ["Pending", "Approved", "Rejected", "Revoked"]; // MemberStatus
   const ROLES = ["Member", "Ameen", "GeneralAmeen", "AssistantAmeen", "Servant", "FollowUpServant", "Secretary"]; // ChurchRole (الترتيب = قيمة الـenum)
@@ -137,14 +138,14 @@
   const norm = (x) => String(x ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const findStage = (v) => MAIN.find((s) => String(s.v) === String(v) || (v != null && v !== "" && s.key === norm(v)));
   // إعدادات مراحل الكنيسة الحالية (من الباك): { قيمة المرحلة: عدد السنين }
-  const STAGE_ICO = { 1: "🧸", 2: "📚", 3: "🎒", 4: "🧑‍🏫", 5: "🏛", 6: "🎓" };
+  const STAGE_ICO = { 1: "🧸", 2: "📚", 3: "🎒", 4: "🧑‍🏫", 5: "🏛", 6: "🌍", 7: "🎓" };
   const gradesOf = (v) => {
     const s = findStage(v);
     if (!s) return 0;
     if (S.cfg) return S.cfg[s.v] ?? 0;
     return s.n;
   };
-  const enabledStages = () => (S.cfg ? MAIN.filter((s) => s.v in S.cfg || s.key === "external") : MAIN); // الخريجين بيظهروا دايمًا
+  const enabledStages = () => (S.cfg ? MAIN.filter((s) => s.v in S.cfg || s.key === "graduate") : MAIN); // الخريجين بيظهروا دايمًا
   const stageLabel = (v, g) => {
     const s = findStage(v);
     if (!s) return String(v ?? "—");
