@@ -202,7 +202,8 @@
     if (isAdmin()) return [GA, AM, AS, SE, FU, SV, "member"];
     const k = myKey(c);
     if (k === GA) return [AM, AS, SE, FU, SV, "member"];
-    if (k === AM || k === AS) return [SE, FU, SV, "member"];
+    if (k === AM) return [AS, SE, FU, SV, "member"];
+    if (k === AS) return [SE, FU, SV, "member"];
     return [];
   };
   const outranks = (c, targetRole) => myRank(c) > (RANK[roleKey(targetRole)] || 0);
