@@ -24,7 +24,7 @@
 
   /* ============================================================
      ⚙ إعدادات الـ Enums — لازم تطابق الباك (Domain.Entities)
-     ChurchStage: KG=1, Primary=2, Preparatory=3, Secondary=4, University=5, External=6, Graduate=7
+     ChurchStage: KG=1, Primary=2, Preparatory=3, Secondary=4, University=5, External=6
      n = عدد الصفوف جوه المرحلة (الصف بيتبعت في حقل grade لوحده)
      ============================================================ */
   const ORD_AR = ["أولى", "تانية", "تالتة", "رابعة", "خامسة", "سادسة"];
@@ -34,8 +34,7 @@
     { v: 3, key: "preparatory", ar: "إعدادي", en: "Prep", n: 3 },
     { v: 4, key: "secondary", ar: "ثانوي", en: "Secondary", n: 3 },
     { v: 5, key: "university", ar: "جامعة", en: "University", n: 0 },
-    { v: 6, key: "external", ar: "خارجي", en: "External", n: 0 },
-    { v: 7, key: "graduate", ar: "خريجين", en: "Graduate", n: 0 }
+    { v: 6, key: "external", ar: "خريجين", en: "Graduates", n: 0 }
   ];
   const STATUSES = ["Pending", "Approved", "Rejected", "Revoked"]; // MemberStatus
   const ROLES = ["Member", "Ameen", "GeneralAmeen", "AssistantAmeen", "Servant", "FollowUpServant", "Secretary"]; // ChurchRole (الترتيب = قيمة الـenum)
@@ -138,14 +137,14 @@
   const norm = (x) => String(x ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const findStage = (v) => MAIN.find((s) => String(s.v) === String(v) || (v != null && v !== "" && s.key === norm(v)));
   // إعدادات مراحل الكنيسة الحالية (من الباك): { قيمة المرحلة: عدد السنين }
-  const STAGE_ICO = { 1: "🧸", 2: "📚", 3: "🎒", 4: "🧑‍🏫", 5: "🏛", 6: "🌍", 7: "🎓" };
+  const STAGE_ICO = { 1: "🧸", 2: "📚", 3: "🎒", 4: "🧑‍🏫", 5: "🏛", 6: "🎓" };
   const gradesOf = (v) => {
     const s = findStage(v);
     if (!s) return 0;
     if (S.cfg) return S.cfg[s.v] ?? 0;
     return s.n;
   };
-  const enabledStages = () => (S.cfg ? MAIN.filter((s) => s.v in S.cfg || s.key === "graduate") : MAIN); // الخريجين بيظهروا دايمًا
+  const enabledStages = () => (S.cfg ? MAIN.filter((s) => s.v in S.cfg) : MAIN);
   const stageLabel = (v, g) => {
     const s = findStage(v);
     if (!s) return String(v ?? "—");
@@ -192,9 +191,9 @@
   const RANK = { generalameen: 50, ameen: 40, assistantameen: 30, secretary: 20, followupservant: 10, servant: 10, member: 0 };
   const GA = "generalameen", AM = "ameen", AS = "assistantameen", SE = "secretary", SV = "servant", FU = "followupservant";
   const MATRIX = {
-    roles: [GA, AM], approve: [GA, AM, AS], viewMembers: [GA, AM, AS, SE], attendance: [GA, AM, AS, SE, SV],
+    roles: [GA, AM, AS], approve: [GA, AM, AS], viewMembers: [GA, AM, AS, SE], attendance: [GA, AM, AS, SE],
     followUp: [GA, AM, AS, FU], followServants: [GA, AM, AS], stages: [GA], viewPhones: [GA, AM, AS, SE, FU],
-    events: [GA, AM, AS], groups: [GA, AM, AS], reports: [GA, AM, AS], settings: [GA, AM]
+    events: [GA, AM, AS, SV], groups: [GA, AM, AS], reports: [GA, AM, AS], settings: [GA, AM]
   };
   const myKey = (c) => (c && c.myStatus != null && statusKey(c.myStatus) === "approved" ? roleKey(c.myRole) : "");
   const can = (k, c) => isAdmin() || !!(c && MATRIX[k].includes(myKey(c)));
@@ -203,7 +202,7 @@
     if (isAdmin()) return [GA, AM, AS, SE, FU, SV, "member"];
     const k = myKey(c);
     if (k === GA) return [AM, AS, SE, FU, SV, "member"];
-    if (k === AM) return [FU, SV, "member"];
+    if (k === AM || k === AS) return [SE, FU, SV, "member"];
     return [];
   };
   const outranks = (c, targetRole) => myRank(c) > (RANK[roleKey(targetRole)] || 0);
@@ -346,7 +345,10 @@
       const st = findStage(f.value);
       const sv = st ? st.v : "";
       const first = { value: "", label: f.allowEmpty ? tr("— بدون تغيير —", "— no change —") : tr("اختر المرحلة", "Select stage") };
-      const opts = [first].concat(enabledStages().map((s) => ({ value: s.v, label: isAr() ? s.ar : s.en })));
+      // لو مرحلة العضو الحالية مش مفعّلة في الكنيسة (زي الخريجين) نضيفها عشان الفورم ميجبرش تغييرها
+      const stList = enabledStages().slice();
+      if (st && !stList.some((s) => s.v === st.v)) stList.push(st);
+      const opts = [first].concat(stList.map((s) => ({ value: s.v, label: isAr() ? s.ar : s.en })));
       input = selHTML(`id="${id}" name="stage" data-stage-main`, opts, sv)
         + `<select name="grade" data-stage-grade style="margin-top:8px;${gradesOf(sv) ? "" : "display:none"}">${gradeOptsHTML(sv, f.grade ?? "")}</select>`;
     } else if (f.type === "rolestage") {
