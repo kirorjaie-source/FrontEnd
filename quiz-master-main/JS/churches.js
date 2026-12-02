@@ -72,6 +72,17 @@
     } catch { return false; }
   }
 
+  // id المستخدم الحالي (عشان زرار «تعديل بياناتي» يظهر على صفه هو بس)
+  const myUserId = () => {
+    try {
+      const s = (Api.auth && Api.auth.getSession && Api.auth.getSession()) || {};
+      const c = typeof decodeJwt === "function" ? decodeJwt(getToken()) : {};
+      const id = s.userId ?? s.id ?? c.nameid ?? c.sub
+        ?? c["http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier"];
+      return id == null ? null : String(id);
+    } catch { return null; }
+  };
+
   async function api(path, opts = {}) {
     const res = await fetch(`${API_BASE}${path}`, {
       ...opts,
@@ -745,22 +756,31 @@
     };
 
     const membersTable = (slice) => {
+    const uid = myUserId();
+    const isMeRow = (x) => !isAdmin() && !!uid && String(x.userId) === uid;
+    const showActs = manage || slice.some(isMeRow);
     const rows = slice.map((m) => {
       const st = statusKey(m.status);
-      const higher = !isAdmin() && !outranks(c, m.role); // مفيش تعديل على نفس الرتبة أو أعلى
+      const isMe = isMeRow(m);
+      const higher = !isAdmin() && !outranks(c, m.role); // نفس الرتبة أو أعلى (ومنهم نفسك)
       let acts = "";
-      if (!manage) { /* عرض فقط */ }
-      else if (st === "pending") acts += `<button class="kc-mini ok" data-act="decide" data-do="approve" data-m="${m.id}">✓ ${tr("قبول", "Approve")}</button><button class="kc-mini danger" data-act="decide" data-do="reject" data-m="${m.id}">✕ ${tr("رفض", "Reject")}</button>`;
-      else if (st === "approved") acts += `<button class="kc-mini danger" data-act="decide" data-do="revoke" data-m="${m.id}">⛔ ${tr("إلغاء العضوية", "Revoke")}</button>`;
-      else acts += `<button class="kc-mini ok" data-act="decide" data-do="approve" data-m="${m.id}">✓ ${tr("قبول", "Approve")}</button>`;
-      if (manage && !higher && m.pendingStage != null) {
-        acts += `<button class="kc-mini ok" data-act="move" data-do="approve" data-m="${m.id}">✓ ${tr("موافقة النقل", "Approve move")}</button><button class="kc-mini danger" data-act="move" data-do="reject" data-m="${m.id}">✕ ${tr("رفض النقل", "Reject move")}</button>`;
-      }
+
       if (manage && !higher) {
+        if (st === "pending") acts += `<button class="kc-mini ok" data-act="decide" data-do="approve" data-m="${m.id}">✓ ${tr("قبول", "Approve")}</button><button class="kc-mini danger" data-act="decide" data-do="reject" data-m="${m.id}">✕ ${tr("رفض", "Reject")}</button>`;
+        else if (st === "approved") acts += `<button class="kc-mini danger" data-act="decide" data-do="revoke" data-m="${m.id}">⛔ ${tr("إلغاء العضوية", "Revoke")}</button>`;
+        else acts += `<button class="kc-mini ok" data-act="decide" data-do="approve" data-m="${m.id}">✓ ${tr("قبول", "Approve")}</button>`;
+
+        if (m.pendingStage != null) {
+          acts += `<button class="kc-mini ok" data-act="move" data-do="approve" data-m="${m.id}">✓ ${tr("موافقة النقل", "Approve move")}</button><button class="kc-mini danger" data-act="move" data-do="reject" data-m="${m.id}">✕ ${tr("رفض النقل", "Reject move")}</button>`;
+        }
         acts += `<button class="kc-mini" data-act="edit-member" data-m="${m.id}">✎ ${tr("تعديل", "Edit")}</button>`;
         if (m.hasMerge) acts += `<button class="kc-mini" data-act="unlink-member" data-m="${m.id}">↩ ${tr("تراجع عن الربط", "Undo link")}</button>`;
         acts += `<button class="kc-mini danger" data-act="del-member" data-m="${m.id}">🗑 ${tr("حذف", "Delete")}</button>`;
       }
+
+      // ⭐ زرار تعديل على نفسه بس
+      if (isMe) acts += `<button class="kc-mini" data-act="my-profile" data-id="${c.id}" data-m="${m.id}">✎ ${tr("تعديل بياناتي", "Edit my info")}</button>`;
+
       if (can("roles", c) && st === "approved" && !higher && assignableRoles(c).length) acts += `<button class="kc-mini" data-act="set-role" data-m="${m.id}">🎖 ${tr("الدور", "Role")}</button>`;
       return `<tr>
         <td><b>${esc(m.fullName)}</b>${m.email ? `<div class="kc-sub kc-ell" title="${esc(m.email)}">${esc(m.email)}</div>` : ""}</td>
@@ -769,10 +789,10 @@
         <td>${esc(stageLabel(m.stage, m.grade))}${m.followUpGroupName ? `<div class="kc-sub">👥 ${esc(m.followUpGroupName)}${m.followUpServantName ? ` — ${tr("يفتقده", "Followed by")}: <b>${esc(m.followUpServantName)}</b>` : ` — ${tr("بدون خادم", "no servant")}`}</div>` : ""}${m.pendingStage != null ? `<div class="kc-sub">⇄ ${tr("طلب نقل إلى", "Move request to")} <b>${esc(stageLabel(m.pendingStage, m.pendingGrade))}</b></div>` : ""}</td>
         <td>${roleBadge(m.role)}${stagesText(m.serviceStages, m.serviceGrade) ? `<div class="kc-sub">${esc(stagesText(m.serviceStages, m.serviceGrade))}</div>` : ""}</td>
         <td>${statusBadge(m.status)}<div class="kc-sub">${esc(fmtDate(m.requestedAt))}</div></td>
-        ${manage ? `<td class="kc-acts">${acts}</td>` : ""}
+        ${showActs ? `<td class="kc-acts">${acts}</td>` : ""}
       </tr>`;
     }).join("");
-    return table([tr("الاسم / الإيميل", "Name / Email"), tr("الموبايل", "Phone"), tr("واتساب", "WhatsApp"), tr("المرحلة", "Stage"), tr("الدور", "Role"), tr("الحالة / التاريخ", "Status / Date")].concat(manage ? [tr("إجراءات", "Actions")] : []), rows);
+    return table([tr("الاسم / الإيميل", "Name / Email"), tr("الموبايل", "Phone"), tr("واتساب", "WhatsApp"), tr("المرحلة", "Stage"), tr("الدور", "Role"), tr("الحالة / التاريخ", "Status / Date")].concat(showActs ? [tr("إجراءات", "Actions")] : []), rows);
     };
 
     return filters + `<div id="kc-m-body">${S.membersBody()}</div>`;
@@ -1553,23 +1573,38 @@
       const c = churchById(b.dataset.id);
       if (!c) return;
       await loadStageCfg(c.id);
+
+      const isMember = roleKey(c.myRole) === "member";
+      // نملا الخانات بالبيانات الحالية (لو جاي من جدول الأعضاء)
+      const me = (S.members || []).find((x) => String(x.id) === String(b.dataset.m)) || {};
+
+      const fields = [
+        { name: "fullName", label: tr("الاسم", "Full name"), maxlength: 100, value: me.fullName || "" },
+        phoneField(me.phone || ""),
+        waField(me.phone || "", me.whatsAppPhone || "")
+      ];
+      // المرحلة للمخدوم بس (الخادم / الأمين مفيش «نقل»)
+      if (isMember) fields.push({ name: "stage", label: tr("المرحلة", "Stage"), type: "stage", allowEmpty: true, value: b.dataset.stage || "", grade: b.dataset.grade || "" });
+
       openModal({
         title: tr("بياناتي في الكنيسة", "My church profile"), sub: c.name,
-        fields: [
-          { name: "fullName", label: tr("الاسم", "Full name"), maxlength: 100 },
-          phoneField(),
-          waField(),
-          { name: "stage", label: tr("المرحلة", "Stage"), type: "stage", allowEmpty: true, value: b.dataset.stage || "", grade: b.dataset.grade || "" }
-        ],
+        fields,
         onSubmit: async (v) => {
+          const moving = isMember && v.stage !== "" && v.stage != null;
           await api(`/Churches/${c.id}/my-profile`, {
             method: "PUT",
-            body: JSON.stringify({ phone: v.phone, whatsAppPhone: v.whatsapp || null, stage: v.stage === "" ? null : Number(v.stage), grade: v.stage === "" ? null : gradeVal(v), fullName: v.fullName || null })
+            body: JSON.stringify({
+              phone: v.phone,
+              whatsAppPhone: v.whatsapp || null,
+              stage: moving ? Number(v.stage) : null,
+              grade: moving ? gradeVal(v) : null,
+              fullName: v.fullName || null
+            })
           });
-          const wasApproved = c.myStatus != null && statusKey(c.myStatus) === "approved";
-          say(wasApproved && v.stage !== ""
+          say(moving
             ? tr("تم تحديث بياناتك. طلب النقل مستني موافقة الأمين ✓", "Profile updated. Your move request is waiting for approval ✓")
             : tr("تم تحديث بياناتك ✓", "Profile updated ✓"));
+          reload();
         }
       });
     },
