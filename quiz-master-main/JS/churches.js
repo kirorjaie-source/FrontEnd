@@ -355,7 +355,7 @@
     } else if (f.type === "rolestage") {
       input = "";
       return `<div class="kc-field"><label for="kcf-role">${tr("الدور", "Role")} *</label>${selHTML('id="kcf-role" name="role" data-role-sel', f.options, f.value ?? "")}</div>
-        <div class="kc-field" data-stage-box style="display:none"><label data-stage-label></label><div class="kc-checks">${MAIN.map((s) => `<label class="kc-check"><input type="checkbox" name="svc" value="${s.v}" ${(f.stages || []).some((x) => findStage(x) && findStage(x).v === s.v) ? "checked" : ""}><span>${isAr() ? s.ar : s.en}</span></label>`).join("")}</div>
+        <div class="kc-field" data-stage-box style="display:none"><label data-stage-label></label><div class="kc-checks">${MAIN.filter((s) => !f.allowed || f.allowed.includes(s.v)).map((s) => `<label class="kc-check"><input type="checkbox" name="svc" value="${s.v}" ${(f.stages || []).some((x) => findStage(x) && findStage(x).v === s.v) ? "checked" : ""}><span>${isAr() ? s.ar : s.en}</span></label>`).join("")}</div>
         <select name="svcgrade" data-svc-grade data-init="${esc(f.serviceGrade ?? "")}" style="display:none;margin-top:10px"></select></div>`;
     } else if (f.type === "contacts") {
       return `<div class="kc-field"><label>${esc(f.label)}</label><div class="kc-contacts" data-contacts>${(f.value || []).map((c) => contactRowHTML(c.type, c.value)).join("")}</div><button type="button" class="kc-mini" data-add-contact>＋ ${tr("إضافة وسيلة حجز", "Add booking method")}</button></div>`;
@@ -1312,11 +1312,20 @@
   }
 
   /* ---------------- الأدوار والمجموعات (مساعدات) ---------------- */
-  function roleStageField(c, m) {
+  // مراحل اللي بيعيّن (الأمين والمساعد: مراحله بس). لو الطلب فشل نعرض كل المراحل والسيرفر هو اللي يرفض.
+  async function myRoleScope(c) {
+    try {
+      const sc = await api(`/Churches/${c.id}/my-scope`);
+      if (!sc || sc.allStages) return null;
+      return (sc.stages || []).map((x) => (findStage(x) || {}).v).filter((v) => v != null);
+    } catch { return null; }
+  }
+
+  function roleStageField(c, m, allowed) {
     const keys = assignableRoles(c);
     const opts = [{ value: "", label: tr("اختر الدور", "Select role") }].concat(keys.map((k) => ({ value: roleVal(k), label: roleLabel(roleVal(k)) })));
     const cur = m ? roleKey(m.role) : "";
-    return { name: "rolestage", type: "rolestage", options: opts, value: keys.includes(cur) ? roleVal(cur) : "", stages: m ? (m.serviceStages || []) : [], serviceGrade: m ? m.serviceGrade : null };
+    return { name: "rolestage", type: "rolestage", options: opts, value: keys.includes(cur) ? roleVal(cur) : "", stages: m ? (m.serviceStages || []) : [], serviceGrade: m ? m.serviceGrade : null, allowed: allowed || null };
   }
 
   async function groupModal(g) {
@@ -1743,9 +1752,10 @@
       const c = current();
       const m = S.members.find((x) => String(x.id) === String(b.dataset.m)) || S.team.find((x) => String(x.id) === String(b.dataset.m));
       if (!m) return;
+      const allowed = await myRoleScope(c);
       openModal({
         title: tr("تغيير الدور", "Change role"), sub: m.fullName,
-        fields: [roleStageField(c, m)],
+        fields: [roleStageField(c, m, allowed)],
         onSubmit: async (v) => {
           await api(`/Churches/${c.id}/members/${m.id}/role`, { method: "PUT", body: JSON.stringify({ role: v.role, serviceStages: v.stages, serviceGrade: v.svcGrade }) });
           say(tr("تم تحديث الدور ✓", "Role updated ✓"));
@@ -1758,6 +1768,7 @@
       const c = current();
       const list = (await api(`/Churches/${c.id}/members?status=1&role=0`)) || [];
       if (!list.length) throw new Error(tr("مفيش مخدومين معتمدين لتعيينهم.", "No approved members to assign."));
+      const allowed = await myRoleScope(c);
       const stageV = (m) => (findStage(m.stage) || {}).v;
       const present = MAIN.filter((s) => list.some((m) => stageV(m) === s.v));
       const memberOpts = (sv) => [{ value: "", label: sv === "" ? tr("اختر المرحلة أولاً", "Select a stage first") : tr("اختر العضو", "Select member") }]
@@ -1768,7 +1779,7 @@
           { name: "pstage", label: tr("من أي مرحلة؟", "From which stage?"), type: "select", required: true, value: present.length === 1 ? present[0].v : "",
             options: [{ value: "", label: tr("اختر المرحلة", "Select stage") }].concat(present.map((s) => ({ value: s.v, label: isAr() ? s.ar : s.en }))) },
           { name: "memberId", label: tr("العضو", "Member"), type: "select", required: true, options: memberOpts("") },
-          roleStageField(c, null)
+          roleStageField(c, null, allowed)
         ],
         onOpen: (form) => {
           const ps = form.elements.pstage, ms = form.elements.memberId;
