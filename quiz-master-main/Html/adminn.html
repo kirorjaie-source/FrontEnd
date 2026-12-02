@@ -546,7 +546,7 @@
     [data-theme="dark"] .slide-move-btn { background: #163356; border-color: #1e3a5f; color: #f3c66f; }
 
     /* ============================================================
-       FIX: Topbar & Mobile Layout (إصلاح تداخل البار العلوي على الموبايل)
+       FIX: Topbar & Mobile Layout
        ============================================================ */
     .topbar {
       display: flex !important;
@@ -674,7 +674,7 @@
     }
 
     /* ============================================================
-       FIX: Full Dark Mode Override (إصلاح الوضع الليلي بالكامل)
+       FIX: Full Dark Mode Override
        ============================================================ */
     html[data-theme="dark"],
     html[data-theme="dark"] body {
@@ -1427,14 +1427,26 @@
             <span>⚙</span>
             <div>
               <h3 data-i18n="set.section">Workspace settings</h3>
-              <p data-i18n="set.sectionSub">These details are stored locally in this demo.</p>
+              <p data-i18n="set.sectionSub">Your profile details are synced with your church.</p>
             </div>
+          </div>
+          <div class="field" id="set-church-select-wrap" style="display:none">
+            <label for="set-church-select" data-i18n="set.selectChurch">Church</label>
+            <select id="set-church-select"></select>
           </div>
           <div class="field">
             <label for="user-display-name" data-i18n="set.name">Your name</label>
             <input id="user-display-name" maxlength="60" placeholder="Enter your name" data-i18n-ph="set.namePh" autocomplete="name">
           </div>
-          <div class="field">
+          <div class="field" id="set-phone-wrap" style="display:none">
+            <label for="set-member-phone" data-i18n="set.phone">Phone number</label>
+            <input id="set-member-phone" type="tel" inputmode="numeric" maxlength="11" placeholder="01xxxxxxxxx" dir="ltr">
+          </div>
+          <div class="field" id="set-wa-wrap" style="display:none">
+            <label for="set-member-wa" data-i18n="set.wa">WhatsApp (optional)</label>
+            <input id="set-member-wa" type="tel" inputmode="numeric" maxlength="11" placeholder="01xxxxxxxxx" dir="ltr">
+          </div>
+          <div class="field" id="set-church-text-wrap">
             <label for="church-name" data-i18n="set.church">Church or organization name</label>
             <input id="church-name" maxlength="100" placeholder="Church name" data-i18n-ph="set.churchPh">
           </div>
@@ -1450,7 +1462,7 @@
             </select>
           </div>
           <div class="form-footer">
-            <span class="form-hint" data-i18n="set.hint">Authentication is not configured yet.</span>
+            <span class="form-hint" id="settings-sync-hint" data-i18n="set.hint">Synced with your church profile.</span>
             <div class="footer-actions">
               <button class="button light-button logout-btn" type="button" id="logout-btn" data-i18n="set.logout">Log out</button>
               <button class="button gold-button" type="submit" data-i18n="set.save">Save settings</button>

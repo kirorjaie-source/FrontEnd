@@ -164,14 +164,17 @@ const I18N = {
   "common.churchQuiz": "Kokquiz",
   "set.sub": "Configure the basic details of your workspace.",
   "set.section": "Workspace settings",
-  "set.sectionSub": "These details are stored locally in this demo.",
+  "set.sectionSub": "Your profile details are synced with your church.",
+  "set.selectChurch": "Church",
   "set.name": "Your name",
   "set.namePh": "Enter your name",
+  "set.phone": "Phone number",
+  "set.wa": "WhatsApp (optional)",
   "set.church": "Church or organization name",
   "set.churchPh": "Church name",
   "set.email": "Contact email",
   "set.lang": "Dashboard language",
-  "set.hint": "Authentication is not configured yet.",
+  "set.hint": "Synced with your church profile.",
   "set.save": "Save settings",
   "set.logout": "Log out",
   "set.saved": "Settings saved.",
@@ -396,14 +399,17 @@ const I18N = {
   "common.churchQuiz": "Kokquiz",
   "set.sub": "اضبط التفاصيل الأساسية لمساحة عملك.",
   "set.section": "إعدادات مساحة العمل",
-  "set.sectionSub": "يتم حفظ هذه البيانات محلياً في هذه النسخة التجريبية.",
+  "set.sectionSub": "يتم مزامنة بياناتك مع ملفك الشخصي في الكنيسة.",
+  "set.selectChurch": "الكنيسة",
   "set.name": "اسمك",
   "set.namePh": "اكتب اسمك",
+  "set.phone": "رقم الموبايل",
+  "set.wa": "رقم الواتساب (اختياري)",
   "set.church": "اسم الكنيسة أو الجهة",
   "set.churchPh": "اسم الكنيسة",
   "set.email": "البريد الإلكتروني",
   "set.lang": "لغة لوحة التحكم",
-  "set.hint": "لم يتم إعداد المصادقة بعد.",
+  "set.hint": "مرتبط ببياناتك في الكنيسة.",
   "set.save": "حفظ الإعدادات",
   "set.logout": "تسجيل الخروج",
   "set.saved": "تم حفظ الإعدادات.",
@@ -839,10 +845,8 @@ function openAlertModal({ title, message, okText = "OK", error = false }) {
 
 /* ============================================================
    إدارة الجلسات المفتوحة (Resume / End) — كل جلسات المدرّس من السيرفر
-   بتظهر على أي جهاز (موبايل / تاب / لابتوب)، وكل مسابقة بتعرض كل جلساتها المفتوحة.
-   لو السيرفر مش متاح بنرجع للجلسة المحفوظة على الجهاز ده.
    ============================================================ */
-let openSessions = null;   // array من السيرفر | null = غير متاح
+let openSessions = null;
 let refreshSeq = 0;
 
 const isFinishedStatus = (st) => /^(finished|ended|completed)$/i.test(String(st || ""));
@@ -872,9 +876,8 @@ async function refreshOpenSessions() {
   const seq = ++refreshSeq;
   try {
     const list = await Api.game.openSessions();
-    if (seq !== refreshSeq) return;           // رد قديم وصل متأخر
+    if (seq !== refreshSeq) return;
     openSessions = list;
-    // الجلسة المحفوظة محلياً لو السيرفر مش شايفها مفتوحة يبقى خلصت
     const cur = localActiveSession();
     if (cur && !list.some((x) => String(x.roomCode) === String(cur.roomCode))) {
       Api.game.saveCurrent({ ...cur, status: "finished" });
@@ -930,7 +933,6 @@ async function finishSessionCompletely(session, { askConfirm = true } = {}) {
     }
   } catch (err) { serverErr = err; console.error("End session failed:", err); }
 
-  // لو السيرفر مقفلها فعلاً (مش موجودة / منتهية) نكمل التنضيف المحلي، غير كده نبيّن الخطأ ونسيب الجلسة زي ما هي
   const msgText = String(serverErr?.message || serverErr || "");
   const alreadyGone = /not found|finished|ended|no active/i.test(msgText);
   if (serverErr && !alreadyGone) {
@@ -940,7 +942,6 @@ async function finishSessionCompletely(session, { askConfirm = true } = {}) {
   }
 
   try {
-    // بنلمس الجلسة "الحالية" المحفوظة بس لو هي نفسها اللي اتقفلت (ممكن يكون عندك جلسات تانية مفتوحة)
     const cur = Api.game.current();
     if (cur && String(cur.roomCode) === String(session.roomCode)) {
       Api.game.saveCurrent({ ...cur, status: "finished" });
@@ -1014,7 +1015,7 @@ function openSessionChoiceModal(sessions, onStartNew) {
     btn.disabled = true;
     for (const s of sessions) {
       const ok = await finishSessionCompletely(s, { askConfirm: false });
-      if (!ok) { btn.disabled = false; return; }   // فشل القفل: منبدأش جلسة جديدة
+      if (!ok) { btn.disabled = false; return; }
     }
     close();
     await onStartNew();
@@ -1112,7 +1113,6 @@ const showError = (err) => toast(I18N.en[`err.${err?.code}`] ? t(`err.${err.code
 
 /* ---------------- الصفحات ---------------- */
 
-/* شيل "Participants" من القايمة الجانبية */
 function removeParticipantsNav() {
   document.querySelectorAll('[data-page="participants"], a[href*="page=participants"]').forEach((el) => el.remove());
 }
@@ -1121,7 +1121,6 @@ function showPage(name, { push = true } = {}) {
   const page = $(`page-${name}`);
   if (!page) return;
 
-  // زرار "رجوع" في المتصفح/التليفون بيرجّع للصفحة اللي قبلها جوه لوحة التحكم بدل ما يطلّع منها
   try {
     if (push && !(history.state && history.state.kqPage === name)) history.pushState({ kqPage: name }, "");
   } catch { /* ignore */ }
@@ -1145,7 +1144,8 @@ function showPage(name, { push = true } = {}) {
     explore: renderExplore,
     participants: renderParticipants,
     results: renderResults,
-    leaderboard: renderLeaderboard
+    leaderboard: renderLeaderboard,
+    settings: loadSettings
   };
   renderers[name]?.().catch(showError);
 }
@@ -1317,11 +1317,10 @@ function createBlankQuestion(type = "mcq") {
   };
 }
 
-/* ===== أنواع الأسئلة الجديدة: puzzle / slider / poll / wordcloud ===== */
 const NEW_TYPES = ["puzzle", "slider", "poll", "wordcloud"];
 function defaultAnswers(type) {
   if (type === "tf") return ["True", "False"];
-  if (type === "slider") return ["0", "100", "50", "0"];   // أدنى، أقصى، الصحيحة، السماحية
+  if (type === "slider") return ["0", "100", "50", "0"];
   if (type === "wordcloud") return [];
   return ["", "", "", ""];
 }
@@ -1448,15 +1447,13 @@ async function openStudio(quizId = null) {
   showPage("create");
 }
 
-/* ✅ قايمة الأسئلة: فيها أزرار ▲ ▼ وإمكانية السحب (draggable) لتغيير الترتيب */
-/* درجة السؤال (أقصى درجة: النقاط الفعلية بتقل مع بطء الإجابة) */
 function pointsOf(q) {
   if (q.type === "poll" || q.type === "wordcloud") return 0;
   if (typeof q.points === "number") return q.points;
   const key = q.points === "zero" ? "none" : q.points;
   const raw = Number(q.pointsRaw) || 0;
   const rawKey = raw <= 1 ? "none" : raw === 200 || raw >= 2000 ? "double" : "standard";
-  if (raw && rawKey === key) return raw <= 1 ? 0 : raw;       // درجة قديمة محفوظة (مثلاً 1000) ما اتغيرتش
+  if (raw && rawKey === key) return raw <= 1 ? 0 : raw;
   return key === "double" ? 200 : key === "none" ? 0 : 100;
 }
 function pointsLabel(q) {
@@ -1484,7 +1481,6 @@ function renderSlidesList() {
   injectSlideCss();
   const container = $("slides-list");
   if (!container) return;
-  const last = studioQuiz.questions.length - 1;
   container.innerHTML = studioQuiz.questions.map((q, idx) => `
     <div class="slide-card ${idx === activeQuestionIndex ? "active" : ""}" data-slide-index="${idx}">
       <div class="slide-header">
@@ -1497,15 +1493,14 @@ function renderSlidesList() {
   `).join("");
 }
 
-/* ✅ نقل سؤال من مكان لمكان */
 function moveQuestion(from, to) {
   const qs = studioQuiz.questions;
   if (from === to || from < 0 || to < 0 || from >= qs.length || to >= qs.length) return;
-  syncCurrentQuestionFromInputs();          // احفظ اللي مكتوب قبل النقل
+  syncCurrentQuestionFromInputs();
   const [item] = qs.splice(from, 1);
   qs.splice(to, 0, item);
   markDirty();
-  loadQuestionToCanvas(to);                 // السؤال المنقول يبقى هو المفتوح
+  loadQuestionToCanvas(to);
 }
 
 function ensureTimeOption(seconds) {
@@ -1645,7 +1640,6 @@ async function performStudioSave(quizName) {
 
     showPage("quizzes");
   } catch (err) {
-    // مفيش صلاحية حفظ (الدور مش Admin/Creator): رسالة واضحة في نافذة مش ممكن تتخفى
     if (err && (err.code === "HTTP_403" || err.code === "HTTP_401" || /تعذر حفظ الكويز|ليس لديك صلاحية|permission/i.test(err.message || ""))) {
       if ($("studio-save-modal")) $("studio-save-modal").style.display = "none";
       await openAlertModal({
@@ -1687,7 +1681,6 @@ function bindStudio() {
     loadQuestionToCanvas(studioQuiz.questions.length - 1);
   });
 
-  /* ✅ قايمة الأسئلة: اختيار سؤال + أزرار ▲ ▼ + سحب وإفلات */
   const slidesList = $("slides-list");
 
   let justDragged = false;
@@ -1699,8 +1692,7 @@ function bindStudio() {
     loadQuestionToCanvas(Number(card.dataset.slideIndex));
   });
 
-  /* ✅ سحب الأسئلة لتغيير الترتيب: ماوس (من أي مكان في الكارت) أو تاتش (من علامة ⋮⋮) */
-  let sd = null;   // { el, id, x, y, moved }
+  let sd = null;
   const applyOrderFromDom = () => {
     syncCurrentQuestionFromInputs();
     const qs = studioQuiz.questions;
@@ -1710,7 +1702,7 @@ function bindStudio() {
     studioQuiz.questions = order.map((i) => qs[i]);
     activeQuestionIndex = Math.max(0, studioQuiz.questions.indexOf(active));
     markDirty();
-    loadQuestionToCanvas(activeQuestionIndex);   // بيعيد رسم القايمة بالترتيب الجديد
+    loadQuestionToCanvas(activeQuestionIndex);
   };
 
   const beginDrag = () => {
@@ -1725,7 +1717,7 @@ function bindStudio() {
     el.style.transform = `translate(${cx - sd.x}px, ${cy - sd.y}px)`;
     const cs = getComputedStyle(slidesList);
     const horizontal = cs.flexDirection.startsWith("row");
-    const fwd = horizontal && cs.direction === "rtl" ? -1 : 1;     // في العربي الصف الأفقي بيبدأ من اليمين
+    const fwd = horizontal && cs.direction === "rtl" ? -1 : 1;
     const r = el.getBoundingClientRect();
     const c = horizontal ? r.left + r.width / 2 : r.top + r.height / 2;
     const mid = (n) => { const q = n.getBoundingClientRect(); return horizontal ? q.left + q.width / 2 : q.top + q.height / 2; };
@@ -1740,7 +1732,6 @@ function bindStudio() {
     if (after) slidesList.insertBefore(sib, el); else slidesList.insertBefore(el, sib);
     const last = sib.getBoundingClientRect();
 
-    // حركة ناعمة للكارت اللي اتبدّل مكانه
     sib.style.transition = "none";
     sib.style.transform = `translate(${first.left - last.left}px, ${first.top - last.top}px)`;
     requestAnimationFrame(() => {
@@ -1749,7 +1740,7 @@ function bindStudio() {
       setTimeout(() => { sib.style.transition = ""; }, 220);
     });
 
-    sd.x += el.offsetLeft - bl;                // نعوّض قفزة المكان عشان الكارت يفضل تحت صباعك/الماوس
+    sd.x += el.offsetLeft - bl;
     sd.y += el.offsetTop - bt;
     el.style.transform = `translate(${cx - sd.x}px, ${cy - sd.y}px)`;
   };
@@ -1765,7 +1756,6 @@ function bindStudio() {
     if (moved) { justDragged = true; setTimeout(() => { justDragged = false; }, 0); applyOrderFromDom(); }
   };
 
-  /* ماوس: اسحب من أي مكان في الكارت */
   slidesList?.addEventListener("pointerdown", (e) => {
     if (e.pointerType !== "mouse" || e.button !== 0) return;
     const el = e.target.closest(".slide-card");
@@ -1776,7 +1766,7 @@ function bindStudio() {
   slidesList?.addEventListener("pointermove", (e) => {
     if (!sd || !sd.mouse || e.pointerId !== sd.id) return;
     if (!sd.moved) {
-      if (Math.hypot(e.clientX - sd.x, e.clientY - sd.y) < 6) return;   // أقل من كده يبقى ضغطة عادية
+      if (Math.hypot(e.clientX - sd.x, e.clientY - sd.y) < 6) return;
       beginDrag();
     }
     moveDrag(e.clientX, e.clientY);
@@ -1784,7 +1774,6 @@ function bindStudio() {
   slidesList?.addEventListener("pointerup", (e) => { if (sd?.mouse && e.pointerId === sd.id) finishDrag(); });
   slidesList?.addEventListener("pointercancel", (e) => { if (sd?.mouse && e.pointerId === sd.id) finishDrag(); });
 
-  /* تاتش: اضغط ضغطة طويلة (حوالي ربع ثانية) على أي مكان في الكارت وبعدين اسحب. السحب السريع بيعمل Scroll عادي */
   slidesList?.addEventListener("touchstart", (e) => {
     const el = e.target.closest(".slide-card");
     if (!el || e.touches.length !== 1) return;
@@ -1797,25 +1786,25 @@ function bindStudio() {
   slidesList?.addEventListener("touchmove", (e) => {
     if (!sd || sd.mouse) return;
     const t0 = e.touches[0];
-    if (sd.moved) {                           // بنسحب كارت
+    if (sd.moved) {
       e.preventDefault();
       moveDrag(t0.clientX, t0.clientY);
       return;
     }
-    if (sd.scrolling) {                       // سحب سريع أفقي = Scroll للقايمة (يدوي)
+    if (sd.scrolling) {
       e.preventDefault();
       slidesList.scrollLeft -= t0.clientX - sd.lx;
       sd.lx = t0.clientX;
       return;
     }
     const dx = t0.clientX - sd.sx, dy = t0.clientY - sd.sy;
-    if (Math.hypot(dx, dy) > 8) {             // اتحرك قبل الضغطة الطويلة
+    if (Math.hypot(dx, dy) > 8) {
       clearTimeout(sd.timer);
       if (Math.abs(dx) > Math.abs(dy) && slidesList.scrollWidth > slidesList.clientWidth) {
         sd.scrolling = true; sd.lx = t0.clientX;
         e.preventDefault();
       } else {
-        sd = null;                            // حركة رأسية: المتصفح يعمل Scroll للصفحة
+        sd = null;
       }
     }
   }, { passive: false });
@@ -1923,7 +1912,6 @@ function bindStudio() {
 
     const currentTitle = ($("studio-quiz-title")?.value || studioQuiz.title || "").trim();
 
-    // في حالة Edit لمسابقة موجودة وعندها اسم: احفظ فوراً وطلع رسالة OK واخرج بره
     if (studioQuiz.id != null && currentTitle) {
       await performStudioSave(currentTitle);
       return;
@@ -1978,7 +1966,6 @@ async function loadPublicQuizzes() {
   const admin = isAdminUser() && typeof Api.quizzes.listAll === "function";
   const errors = [];
 
-  // الأدمن: كل الكويزات (Private + Public). لو الـendpoint فشل نكمّل بالطريقة العادية.
   const allP = admin
     ? Api.quizzes.listAll().catch((e) => { console.warn("all failed, fallback", e); return null; })
     : Promise.resolve(null);
@@ -2163,6 +2150,82 @@ async function exportResults() {
 
 /* ---------------- Settings & Categories ---------------- */
 
+const CLAIM_ID = "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier";
+let myChurchProfiles = [];
+
+function fillChurchMemberFields(churchId) {
+  const p = myChurchProfiles.find((x) => String(x.churchId) === String(churchId));
+  if (!p) return;
+  if ($("user-display-name") && p.fullName) $("user-display-name").value = p.fullName;
+  if ($("set-member-phone")) $("set-member-phone").value = p.phone || "";
+  if ($("set-member-wa")) $("set-member-wa").value = p.whatsAppPhone && p.whatsAppPhone !== p.phone ? p.whatsAppPhone : "";
+}
+
+async function loadChurchProfilesForSettings() {
+  myChurchProfiles = [];
+  const wrapSel = $("set-church-select-wrap");
+  const wrapPhone = $("set-phone-wrap");
+  const wrapWa = $("set-wa-wrap");
+  const wrapText = $("set-church-text-wrap");
+  const sel = $("set-church-select");
+  if (!sel) return;
+
+  try {
+    const mineRes = await fetch(`${ADMIN_API_BASE}/churches/mine`, { headers: emailAuthHeaders() });
+    if (!mineRes.ok) return;
+    const churches = await mineRes.json();
+    const approved = (Array.isArray(churches) ? churches : []).filter((c) => c.myStatus === 1 || c.myStatus === "Approved");
+    if (!approved.length) return;
+
+    const s = (window.Api && Api.auth.getSession()) || {};
+    const claims = decodeJwt(s.token);
+    const myUserId = s.id || s.userId || claims[CLAIM_ID] || claims.sub || "";
+    const myEmail = (getAccountInfo().email || "").toLowerCase();
+
+    for (const c of approved) {
+      try {
+        const mRes = await fetch(`${ADMIN_API_BASE}/churches/${c.id}/members?status=1`, { headers: emailAuthHeaders() });
+        if (!mRes.ok) continue;
+        const members = await mRes.json();
+        const me = (Array.isArray(members) ? members : []).find((m) =>
+          (myUserId && String(m.userId) === String(myUserId)) ||
+          (myEmail && String(m.email || "").toLowerCase() === myEmail)
+        );
+        if (me) {
+          myChurchProfiles.push({
+            churchId: c.id,
+            churchName: c.name,
+            fullName: me.fullName || "",
+            phone: me.phone || "",
+            whatsAppPhone: me.whatsAppPhone || ""
+          });
+        }
+      } catch { /* ignore */ }
+    }
+
+    if (myChurchProfiles.length > 0) {
+      const prevSelected = sel.value;
+      sel.innerHTML = myChurchProfiles.map((p) =>
+        `<option value="${escapeHTML(p.churchId)}">${escapeHTML(p.churchName)}</option>`
+      ).join("");
+      if (prevSelected && myChurchProfiles.some((p) => String(p.churchId) === String(prevSelected))) {
+        sel.value = prevSelected;
+      }
+      if (wrapSel) wrapSel.style.display = "";
+      if (wrapPhone) wrapPhone.style.display = "";
+      if (wrapWa) wrapWa.style.display = "";
+      if (wrapText) wrapText.style.display = "none";
+      fillChurchMemberFields(sel.value);
+      sel.onchange = () => fillChurchMemberFields(sel.value);
+    } else {
+      if (wrapSel) wrapSel.style.display = "none";
+      if (wrapPhone) wrapPhone.style.display = "none";
+      if (wrapWa) wrapWa.style.display = "none";
+      if (wrapText) wrapText.style.display = "";
+    }
+  } catch { /* ignore */ }
+}
+
 async function loadSettings() {
   const stored = (await Api.settings.get()) || {};
   const info = getAccountInfo();
@@ -2173,16 +2236,56 @@ async function loadSettings() {
   if ($("admin-email")) $("admin-email").value = userSettings.email || info.email || "";
 
   const lang = userSettings.language || currentLang;
-  if (lang !== currentLang) setLanguage(lang);
+  if (lang !== currentLang) setLanguage(lang, { rerender: false });
   else if ($("dashboard-language")) $("dashboard-language").value = currentLang;
+
+  await loadChurchProfilesForSettings();
   renderUserBadge();
 }
 
 async function saveSettings(event) {
   event.preventDefault();
+  const fullName = $("user-display-name")?.value.trim() || "";
+  const selectedChurchId = $("set-church-select")?.value;
+  const phone = $("set-member-phone")?.value.trim() || "";
+  const whatsAppPhone = $("set-member-wa")?.value.trim() || "";
+
+  if (myChurchProfiles.length > 0 && selectedChurchId) {
+    if (!phone) {
+      toast(currentLang === "ar" ? "اكتب رقم الموبايل" : "Phone number is required.");
+      $("set-member-phone")?.focus();
+      return;
+    }
+    try {
+      const res = await fetch(`${ADMIN_API_BASE}/churches/${selectedChurchId}/my-profile`, {
+        method: "PUT",
+        headers: emailAuthHeaders(),
+        body: JSON.stringify({
+          fullName: fullName || null,
+          phone,
+          whatsAppPhone: whatsAppPhone || null
+        })
+      });
+      if (!res.ok) {
+        let msg = t("msg.generic");
+        try { const d = await res.json(); if (d?.message) msg = d.message; } catch { /* ignore */ }
+        return toast(msg);
+      }
+      const p = myChurchProfiles.find((x) => String(x.churchId) === String(selectedChurchId));
+      if (p) {
+        if (fullName) p.fullName = fullName;
+        p.phone = phone;
+        p.whatsAppPhone = whatsAppPhone;
+      }
+      if (window.KokChurches && typeof KokChurches.refresh === "function") KokChurches.refresh();
+    } catch {
+      return toast(t("msg.generic"));
+    }
+  }
+
   const data = {
     owner: getAccountInfo().key,
-    name: $("user-display-name")?.value.trim() || "",
+    name: fullName,
     churchName: $("church-name")?.value.trim() || "",
     email: $("admin-email")?.value.trim() || "",
     language: $("dashboard-language")?.value || "en"
@@ -2244,16 +2347,14 @@ function mountThemeToggle() {
   box.insertBefore(btn, $("lang-toggle") || box.firstChild);
   applyTheme(getTheme());
 }
-// نطبّق الوضع المحفوظ فورًا عشان مفيش وميض أبيض
 document.documentElement.setAttribute("data-theme", getTheme());
 
 /* ============================================================
    تغيير إيميل الدخول (كارت جوه صفحة الإعدادات)
-   بيكلم الباك: PUT {API}/Auth/change-email  { newEmail, currentPassword }
    ============================================================ */
 const ADMIN_API_BASE = (window.Api && Api.config && Api.config.API_BASE) || "https://localhost:7152/api";
 
-let emailStep = 1;   // 1 = إرسال الكود، 2 = تأكيد الكود
+let emailStep = 1;
 
 function mountEmailCard() {
   const page = $("page-settings");
@@ -2352,7 +2453,7 @@ async function changeLoginEmail(event) {
     }
     show(t("email.done"), true);
     toast(t("email.done"));
-    setTimeout(logout, 1800);   // الإيميل جزء من التوكن، فلازم دخول جديد
+    setTimeout(logout, 1800);
   } catch { show(t("email.fail")); }
   finally { btn.disabled = false; }
 }
@@ -2375,15 +2476,13 @@ const ACTIONS = {
 
 let lastSessionSync = 0;
 async function syncSessionCardsWithoutReload(force = false) {
-  if (force !== true && Date.now() - lastSessionSync < 2000) return;   // pageshow + visibilitychange بيجوا مع بعض
+  if (force !== true && Date.now() - lastSessionSync < 2000) return;
   lastSessionSync = Date.now();
   await refreshOpenSessions();
   renderQuizzes().catch(() => {});
   renderExplore({ refetch: false }).catch(() => {});
 }
 
-/* مسافات كروت المسابقة اللي عليها جلسات مفتوحة — بتشتغل على كل المقاسات (موبايل / تاب / لابتوب / كمبيوتر):
-   الكارت المربع بيطول لوحده، والزراير بتنزل تحت بعض لو العرض ضيق من غير media queries. */
 function injectSessionStyles() {
   if (document.getElementById("kq-session-ui")) return;
   const st = document.createElement("style");
@@ -2421,7 +2520,6 @@ function init() {
   applyTheme(getTheme());
   bindStudio();
 
-  // تحديث تلقائي عند الرجوع من اللوبي أو اللعبة بدون Refresh
   window.addEventListener("pageshow", () => syncSessionCardsWithoutReload());
   window.addEventListener("focus", () => syncSessionCardsWithoutReload());
   document.addEventListener("visibilitychange", () => {
@@ -2498,14 +2596,12 @@ function init() {
     }
   }
 
-  // فتح التبويب المطلوب لو جاي من صفحة Manage Roles عبر ?page=...
   const requestedPage = new URLSearchParams(window.location.search).get("page");
   if (requestedPage) {
     goTo(requestedPage);
     window.history.replaceState({ kqPage: requestedPage }, "", "adminn.html");
   }
 
-  // قائمة الحساب (Account Dropdown)
   const userWrap = $("user-menu-wrap");
   const userBtn = $("user-menu-btn");
   const userDrop = $("user-dropdown");
