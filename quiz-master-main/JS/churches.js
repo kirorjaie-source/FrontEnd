@@ -47,6 +47,7 @@
     { k: "churches", icon: "⛪", ar: "كل الكنايس & كنايسي", en: "All & My Churches" },
     { k: "stages", icon: "🏫", ar: "مراحل الكنيسة", en: "Church Stages" },
     { k: "members", icon: "👥", ar: "الأعضاء والطلبات", en: "Members & Requests" },
+    { k: "moves", icon: "⇄", ar: "طلبات النقل", en: "Move Requests" },
     { k: "team", icon: "🤝", ar: "الفريق والأدوار", en: "Team & Roles" },
     { k: "attendance", icon: "✅", ar: "الغياب اليومي", en: "Daily Attendance" },
     { k: "followup", icon: "📞", ar: "الافتقاد", en: "Follow-up" },
@@ -775,9 +776,6 @@
         else if (st === "approved") acts += `<button class="kc-mini danger" data-act="decide" data-do="revoke" data-m="${m.id}">⛔ ${tr("إلغاء العضوية", "Revoke")}</button>`;
         else acts += `<button class="kc-mini ok" data-act="decide" data-do="approve" data-m="${m.id}">✓ ${tr("قبول", "Approve")}</button>`;
 
-        if (m.pendingStage != null) {
-          acts += `<button class="kc-mini ok" data-act="move" data-do="approve" data-m="${m.id}">✓ ${tr("موافقة النقل", "Approve move")}</button><button class="kc-mini danger" data-act="move" data-do="reject" data-m="${m.id}">✕ ${tr("رفض النقل", "Reject move")}</button>`;
-        }
         acts += `<button class="kc-mini" data-act="edit-member" data-m="${m.id}">✎ ${tr("تعديل", "Edit")}</button>`;
         if (m.hasMerge) acts += `<button class="kc-mini" data-act="unlink-member" data-m="${m.id}">↩ ${tr("تراجع عن الربط", "Undo link")}</button>`;
         acts += `<button class="kc-mini danger" data-act="del-member" data-m="${m.id}">🗑 ${tr("حذف", "Delete")}</button>`;
@@ -1087,6 +1085,30 @@
     return head + table(["#", tr("الاسم", "Name"), tr("الموبايل", "Phone"), tr("واتساب", "WhatsApp")].concat(admin ? [tr("إجراءات", "Actions")] : []), rows);
   };
 
+  // طلبات النقل: بتظهر لأمين وأمين مساعد المرحلة الجديدة (والأمين العام والأدمن) بس — الباك هو اللي بيفلتر
+  PANELS.moves = async () => {
+    const c = current();
+    if (!can("approve", c)) return lockedPanel();
+    const all = (await api(`/Churches/${c.id}/members`)) || [];
+    S.members = all;
+    const reqs = all.filter((m) => m.pendingStage != null);
+    const head = `<div class="kc-head"><span class="kc-badge info">⇄ ${reqs.length}</span></div>`;
+    if (!reqs.length) return head + empty("⇄", tr("لا توجد طلبات نقل.", "No move requests."));
+    const rows = reqs.map((m, i) => `
+      <tr>
+        <td>${i + 1}</td>
+        <td><b>${esc(m.fullName)}</b></td>
+        <td>${phoneHTML(m.phone)}</td>
+        <td>${esc(stageLabel(m.stage, m.grade))}</td>
+        <td><b>${esc(stageLabel(m.pendingStage, m.pendingGrade))}</b></td>
+        <td class="kc-acts">
+          <button class="kc-mini ok" data-act="move" data-do="approve" data-m="${m.id}">✓ ${tr("موافقة", "Approve")}</button>
+          <button class="kc-mini danger" data-act="move" data-do="reject" data-m="${m.id}">✕ ${tr("رفض", "Reject")}</button>
+        </td>
+      </tr>`).join("");
+    return head + table(["#", tr("الاسم", "Name"), tr("الموبايل", "Phone"), tr("من", "From"), tr("إلى", "To"), tr("إجراءات", "Actions")], rows);
+  };
+
   // 7) إعدادات الكنيسة
   PANELS.settings = async () => {
     await loadChurches();
@@ -1128,7 +1150,7 @@
   /* ---------------- Render ---------------- */
   function tilesHTML() {
     const c = current();
-    const gate = { members: "viewMembers", team: "viewMembers", attendance: "attendance", groups: "groups" };
+    const gate = { members: "viewMembers", moves: "approve", team: "viewMembers", attendance: "attendance", groups: "groups" };
     const tiles = TILES.filter((t) => {
       if (t.k === "followup") return can("followUp", c) || can("followServants", c);
       return !gate[t.k] || can(gate[t.k], c);
