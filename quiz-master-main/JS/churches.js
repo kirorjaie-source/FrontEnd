@@ -57,15 +57,19 @@
   ];
 
   /* ---------------- Auth + API ---------------- */
+  function getSessionObj() {
+    return (Api.auth && Api.auth.getSession && Api.auth.getSession()) || JSON.parse(localStorage.getItem("churchQuizSession") || "{}");
+  }
+
   function getToken() {
-    const s = (Api.auth && Api.auth.getSession && Api.auth.getSession()) || JSON.parse(localStorage.getItem("churchQuizSession") || "{}");
+    const s = getSessionObj();
     return s.token || localStorage.getItem("token") || localStorage.getItem("churchQuizToken") || "";
   }
 
   function isAdmin() {
     try {
       if (Api.auth && typeof Api.auth.isAdmin === "function") return Api.auth.isAdmin();
-      const s = (Api.auth && Api.auth.getSession && Api.auth.getSession()) || {};
+      const s = getSessionObj();
       const c = typeof decodeJwt === "function" ? decodeJwt(s.token) : {};
       const role = s.role || c.role || c["http://schemas.microsoft.com/ws/2008/06/identity/claims/role"] || "";
       return String(role).toLowerCase() === "admin" || role === 0 || role === "0";
@@ -75,7 +79,7 @@
   // id المستخدم الحالي (عشان زرار «تعديل بياناتي» يظهر على صفه هو بس)
   const myUserId = () => {
     try {
-      const s = (Api.auth && Api.auth.getSession && Api.auth.getSession()) || {};
+      const s = getSessionObj();
       const c = typeof decodeJwt === "function" ? decodeJwt(getToken()) : {};
       const id = s.userId ?? s.id ?? c.nameid ?? c.sub
         ?? c["http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier"];
@@ -141,8 +145,8 @@
     const H = Number(h);
     return `${H % 12 || 12}:${m || "00"} ${H >= 12 ? tr("م", "PM") : tr("ص", "AM")}`;
   };
-  const statusKey = (v) => enumName(v, STATUSES).toLowerCase();
-  const roleKey = (v) => enumName(v, ROLES).toLowerCase();
+  const statusKey = (v) => enumName(v, STATUSES).toLowerCase().replace(/[^a-z]/g, "");
+  const roleKey = (v) => enumName(v, ROLES).toLowerCase().replace(/[^a-z]/g, "");
 
   /* ---- المراحل والصفوف ---- */
   const norm = (x) => String(x ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -305,9 +309,10 @@
     S.mine = mine || [];
   }
 
-  async function loadStageCfg(churchId) {
+  // forMove=true: كل مراحل الكنيسة (للمخدوم وهو بيختار مرحلة النقل). من غيرها المخدوم بياخد مرحلته بس.
+  async function loadStageCfg(churchId, forMove = false) {
     try {
-      const list = (await api(`/Churches/${churchId}/stages`)) || [];
+      const list = (await api(`/Churches/${churchId}/stages${forMove ? "?forMove=true" : ""}`)) || [];
       S.cfgList = list;
       S.cfg = {};
       list.forEach((x) => { const st = findStage(x.stage); if (st) S.cfg[st.v] = Number(x.gradesCount) || 0; });
@@ -357,7 +362,7 @@
       const st = findStage(f.value);
       const sv = st ? st.v : "";
       const first = { value: "", label: f.allowEmpty ? tr("— بدون تغيير —", "— no change —") : tr("اختر المرحلة", "Select stage") };
-      // لو مرحلة العضو الحالية مش مفعّلة في الكنيسة (زي الخريجين) نضيفها عشان الفورم ميجبرش تغييرها
+      // لو مرحلة العضو الحالية مش مفعّلة في الكنيسة نضيفها عشان الفورم ميجبرش تغييرها
       const stList = enabledStages().slice();
       if (st && !stList.some((s) => s.v === st.v)) stList.push(st);
       const opts = [first].concat(stList.map((s) => ({ value: s.v, label: isAr() ? s.ar : s.en })));
@@ -809,8 +814,10 @@
   };
 
   function attendanceHTML() {
+    const c = current();
     const s = S.sheet;
-    const manage = can("attendance", current());
+    const manage = can("attendance", c);
+    const isSecretary = !isAdmin() && myKey(c) === SE;
     if (!s) return empty("✅", tr("لا توجد بيانات.", "No data."));
     const members = s.members || [];
     const head = `
@@ -825,17 +832,21 @@
         </div>
       </div>`;
     if (!members.length) return head + empty("✅", tr("لا يوجد أعضاء في القائمة.", "No members in the list."));
-    const rows = members.map((m, i) => `
+    const rows = members.map((m, i) => {
+      const blocked = isSecretary && roleKey(m.role) === GA;
+      const canToggle = manage && !blocked;
+      return `
       <tr class="${m.isPresent ? "present" : ""}">
         <td>${i + 1}</td>
         <td><b>${esc(m.fullName)}</b></td>
         <td>${phoneHTML(m.phone, m.whatsAppPhone)}</td>
         <td>${esc(stageLabel(m.stage, m.grade))}</td>
         <td>${roleBadge(m.role)}</td>
-        <td>${manage
+        <td>${canToggle
           ? `<button type="button" class="kc-toggle ${m.isPresent ? "on" : ""}" data-act="toggle-att" data-m="${m.memberId}">${m.isPresent ? "✅ " + tr("حاضر", "Present") : "⬜ " + tr("غائب", "Absent")}</button>`
           : `<span class="kc-badge ${m.isPresent ? "ok" : ""}">${m.isPresent ? "✅ " + tr("حاضر", "Present") : "⬜ " + tr("غائب", "Absent")}</span>`}</td>
-      </tr>`).join("");
+      </tr>`;
+    }).join("");
     return head + table(["#", tr("الاسم", "Name"), tr("الموبايل", "Phone"), tr("المرحلة", "Stage"), tr("الدور", "Role"), tr("الحضور", "Attendance")], rows);
   }
 
@@ -1225,7 +1236,6 @@
   const churchBody = (v) => JSON.stringify({ name: v.name, city: v.city || null, description: v.description || null });
   const gradeVal = (v) => (v.grade ? Number(v.grade) : null);
 
-  // ربط خانة الإيميل والاسم في مودال العضو: لو أدمن وكتب إيميل مسجل يجلب اسمه تلقائي
   /* اختيار مجموعة الافتقاد (اسم الخادم) وقت إضافة/تعديل عضو — بيتفلتر بالمرحلة والسنة */
   async function loadGroupsSafe(c) {
     try { return (await api(`/Churches/${c.id}/groups`)) || []; } catch { return []; }
@@ -1279,7 +1289,7 @@
     (S.members || []).forEach((x) => {
       if (x.userId != null) taken.add(String(x.userId));
       if (x.id === m.id || x.userId == null || !x.email) return;
-      if (statusKey(x.status) !== "pending" || roleKey(x.role) !== "member") return;   // اللي ليه سجل فعلي مبيظهرش، غير طلبات الانضمام المعلّقة
+      if (statusKey(x.status) !== "pending" || roleKey(x.role) !== "member") return;
       byEmail.set(String(x.email).toLowerCase(), { email: x.email, name: x.fullName, phone: x.phone, tag: tr("طلب انضمام", "join request") });
     });
     if (isAdmin()) {
@@ -1290,7 +1300,7 @@
           if (!em || byEmail.has(em) || (u.id != null && taken.has(String(u.id)))) return;
           byEmail.set(em, { email: u.email, name: u.userName || u.fullName || "", phone: u.phoneNumber || u.phone || "", tag: tr("حساب مسجل", "registered") });
         });
-      } catch { /* مش أدمن أو الـendpoint مش متاح */ }
+      } catch {}
     }
     return [...byEmail.values()]
       .map((c) => ({ ...c, score: similarity(m, c) }))
@@ -1332,7 +1342,6 @@
   }
 
   /* ---------------- الأدوار والمجموعات (مساعدات) ---------------- */
-  // مراحل اللي بيعيّن (الأمين والمساعد: مراحله بس). لو الطلب فشل نعرض كل المراحل والسيرفر هو اللي يرفض.
   async function myRoleScope(c) {
     try {
       const sc = await api(`/Churches/${c.id}/my-scope`);
@@ -1485,7 +1494,6 @@
     "del-church": async (b) => {
       const c = churchById(b.dataset.id);
       if (!c) return;
-      // مسح مؤقت بس (الكنيسة بتبقى Not active). المسح النهائي من صفحة Manage Roles.
       if (!(await askConfirm(tr(`مسح «${c.name}»؟ هتختفي من الموقع وتقدر ترجّعها من «Not active» في صفحة Manage Roles.`, `Delete "${c.name}"? It will be hidden and can be restored from “Not active” in Manage Roles.`), tr("مسح", "Delete")))) return;
       b.disabled = true;
       try {
@@ -1575,42 +1583,89 @@
       await loadStageCfg(c.id);
 
       const isMember = roleKey(c.myRole) === "member";
-      // نملا الخانات بالبيانات الحالية (لو جاي من جدول الأعضاء)
-      const me = (S.members || []).find((x) => String(x.id) === String(b.dataset.m)) || {};
+      const uid = myUserId();
+      const sess = getSessionObj();
+
+      // 1) نحاول نجيب بيانات العضو من السيرفر (لو متاح)
+      let me = (S.members || []).find((x) => (b.dataset.m && String(x.id) === String(b.dataset.m)) || (uid && String(x.userId) === uid));
+      if (!me) {
+        try {
+          me = await api(`/Churches/${c.id}/my-profile`);
+        } catch {}
+      }
+      if (!me && can("viewMembers", c)) {
+        try {
+          const allM = (await api(`/Churches/${c.id}/members`)) || [];
+          me = allM.find((x) => (b.dataset.m && String(x.id) === String(b.dataset.m)) || (uid && String(x.userId) === uid));
+        } catch {}
+      }
+      me = me || {};
+
+      // 2) المرحلة والصف الحاليين: من me أو من S.cfgList (اللي بيرجع من /stages للمخدوم)
+      const myStageCfg = (S.cfgList || []).find((x) => x.myGrade != null || (isMember && S.cfgList.length === 1));
+      const curStageObj = findStage(me.stage ?? b.dataset.stage ?? (myStageCfg && myStageCfg.stage));
+      const curStageV = curStageObj ? curStageObj.v : null;
+      const curGrade = me.grade ?? (b.dataset.grade ? Number(b.dataset.grade) : (myStageCfg && myStageCfg.myGrade != null ? Number(myStageCfg.myGrade) : null));
+
+      // المخدوم لازم يشوف كل المراحل عشان يقدر يختار مرحلة النقل (بعد ما عرفنا مرحلته الحالية فوق)
+      if (isMember) await loadStageCfg(c.id, true);
+
+      // 3) الكاش المحلي لبيانات البروفايل عشان لو السيرفر ميرجعش GET /my-profile يفضل فاكرها
+      const cacheKey = `kcMyProf_${c.id}_${uid || "u"}`;
+      let cached = {};
+      try { cached = JSON.parse(localStorage.getItem(cacheKey) || "{}"); } catch {}
+
+      const initName = me.fullName || cached.fullName || sess.userName || sess.fullName || "";
+      const initPhone = me.phone || cached.phone || sess.phone || sess.phoneNumber || "";
+      const initWa = me.whatsAppPhone || cached.whatsAppPhone || "";
 
       const fields = [
-        { name: "fullName", label: tr("الاسم", "Full name"), maxlength: 100, value: me.fullName || "" },
-        phoneField(me.phone || ""),
-        waField(me.phone || "", me.whatsAppPhone || "")
+        { name: "fullName", label: tr("الاسم", "Full name"), maxlength: 100, value: initName },
+        phoneField(initPhone),
+        waField(initPhone, initWa)
       ];
-      // المرحلة للمخدوم بس (الخادم / الأمين مفيش «نقل»)
-      if (isMember) fields.push({ name: "stage", label: tr("المرحلة", "Stage"), type: "stage", allowEmpty: true, value: b.dataset.stage || "", grade: b.dataset.grade || "" });
+      if (isMember) {
+        fields.push({
+          name: "stage",
+          label: tr("المرحلة", "Stage"),
+          type: "stage",
+          allowEmpty: true,
+          value: curStageV ?? "",
+          grade: curGrade ?? ""
+        });
+      }
 
       openModal({
         title: tr("بياناتي في الكنيسة", "My church profile"), sub: c.name,
         fields,
         onSubmit: async (v) => {
-          const chosen = isMember && v.stage !== "" && v.stage != null;
-          // لو عارفين مرحلته الحالية وهي نفس المختارة → مفيش طلب نقل
-          const cur = me.stage != null ? findStage(me.stage) : null;
-          const sameAsNow = chosen && !!cur && cur.v === Number(v.stage)
-            && Number(me.grade || 0) === Number(gradeVal(v) || 0);
-          const moving = chosen && !sameAsNow;
+          const newStage = v.stage !== "" && v.stage != null ? Number(v.stage) : null;
+          const newGrade = newStage != null && gradesOf(newStage) ? (gradeVal(v) ?? null) : null;
+          const stageChanged = newStage != null && (newStage !== curStageV || (newGrade || null) !== (curGrade || null));
+          const moving = isMember && stageChanged;
+
           await api(`/Churches/${c.id}/my-profile`, {
             method: "PUT",
             body: JSON.stringify({
               phone: v.phone,
               whatsAppPhone: v.whatsapp || null,
-              stage: moving ? Number(v.stage) : null,
-              grade: moving ? gradeVal(v) : null,
+              stage: moving ? newStage : null,
+              grade: moving ? newGrade : null,
               fullName: v.fullName || null
             })
           });
-          say(!moving
-            ? tr("تم تحديث بياناتك ✓", "Profile updated ✓")
-            : cur
-              ? tr("تم تحديث بياناتك. طلب النقل مستني موافقة الأمين ✓", "Profile updated. Your move request is waiting for approval ✓")
-              : tr("تم تحديث بياناتك ✓ (لو المرحلة اللي اخترتها مختلفة عن مرحلتك الحالية، اتبعت طلب نقل للأمين)", "Profile updated ✓ (if the stage differs from your current one, a move request was sent)"));
+
+          try {
+            localStorage.setItem(cacheKey, JSON.stringify({
+              fullName: v.fullName || initName,
+              phone: v.phone,
+              whatsAppPhone: v.whatsapp || ""
+            }));
+          } catch {}
+
+          say(moving
+            ? tr("تم تحديث بياناتك. طلب النقل مستني موافقة الأمين ✓", "Profile updated. Your move request is waiting for approval ✓")
+            : tr("تم تحديث بياناتك ✓", "Profile updated ✓"));
           reload();
         }
       });
