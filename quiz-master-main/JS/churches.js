@@ -239,7 +239,7 @@
         if (g) html += `<optgroup label="${esc(g)}">`;
         grp = g;
       }
-      html += `<option value="${esc(o.value)}" ${String(o.value) === String(val) ? "selected" : ""}>${esc(o.label)}</option>`;
+      html += `<option value="${esc(o.value)}" ${String(o.value) === String(val) ? "selected" : ""}${o.search ? ` data-search="${esc(o.search)}"` : ""}>${esc(o.label)}</option>`;
     });
     if (grp) html += "</optgroup>";
     return `<select ${attrs}>${html}</select>`;
@@ -272,6 +272,38 @@
   const table = (heads, rows) =>
     `<div class="kc-card"><div class="kc-scroll"><table class="kc-table"><thead><tr>${heads.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div></div>`;
 
+  /* ---------------- Search (اسم / إيميل / تليفون) ---------------- */
+  // توحيد الحروف العربي + تحويل الأرقام العربي (٠١٢) لإنجليزي
+  const normQ = (x) => String(x || "").toLowerCase()
+    .replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي")
+    .replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x0660).replace(/[۰-۹]/g, (d) => d.charCodeAt(0) - 0x06F0);
+
+  // لو البحث رقم: نتجاهل المسافات والشرط و +20
+  function matches(hay, query) {
+    const q = normQ(query).trim();
+    if (!q) return true;
+    const h = normQ(hay);
+    if (!/^\+?[\d\s\-()]+$/.test(q)) return h.includes(q);
+    const num = q.replace(/\D/g, "").replace(/^(?:00)?20(1\d{4,})$/, "0$1");
+    return !!num && h.replace(/[\s\-()]/g, "").includes(num);
+  }
+
+  // بيانات العضو الكاملة من قايمة الأعضاء (عشان الإيميل مش ظاهر في كل الصفحات)
+  function dirFind(rec, id) {
+    const dir = S.dir || [];
+    const byId = id != null && dir.find((x) => String(x.id) === String(id));
+    if (byId) return byId;
+    for (const k of ["phone", "fullName"]) {
+      if (!rec[k]) continue;
+      const hit = dir.filter((x) => x[k] === rec[k]);
+      if (hit.length === 1) return hit[0];
+    }
+    return {};
+  }
+  const personText = (...people) => people.flatMap((p) => [p.fullName, p.email, p.phone, p.whatsAppPhone]).filter(Boolean).join(" | ");
+  const searchKey = (rec, id) => personText(rec, dirFind(rec, id));
+  const searchAttr = (rec, id) => `data-search="${esc(searchKey(rec, id))}"`;
+
   /* ---------------- State ---------------- */
   const S = {
     view: "churches",
@@ -294,6 +326,8 @@
     gq: "",
     mpage: 1,
     sheet: null,
+    guests: [],
+    dir: [],
     members: [],
     events: [],
     ameens: [],
@@ -747,10 +781,9 @@
     if (!S.members.length) return filters + empty("👥", tr("لا يوجد أعضاء.", "No members found."));
 
     const PAGE = 25;
-    const norm = (x) => String(x || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي");
     S.membersBody = () => {
-      const qn = norm(S.mq).trim();
-      const list = qn ? S.members.filter((m) => [m.fullName, m.phone, m.whatsAppPhone, m.email].some((x) => norm(x).includes(qn))) : S.members;
+      const qn = S.mq.trim();
+      const list = qn ? S.members.filter((m) => matches(personText(m), qn)) : S.members;
       if (!list.length) return empty("🔍", tr("مفيش نتايج للبحث.", "No results."));
       const pages = Math.max(1, Math.ceil(list.length / PAGE));
       if (S.mpage > pages) S.mpage = pages;
@@ -808,13 +841,44 @@
     const q = new URLSearchParams({ date: S.att.date });
     if (S.att.stage !== "") q.set("stage", S.att.stage);
     S.sheet = await api(`/Churches/${c.id}/attendance?${q}`);
+    await loadGuests(c);
     return attendanceHTML();
   };
+
+  // ضيوف النهاردة (ناس من كنايس تانية). لو الطلب فشل نكمّل من غيرهم.
+  async function loadGuests(c) {
+    try { S.guests = (await api(`/Churches/${c.id}/attendance/guests?date=${encodeURIComponent(S.att.date)}`)) || []; }
+    catch { S.guests = []; }
+  }
+
+  // إعادة رسم شاشة الغياب مع الحفاظ على خانة البحث
+  function refreshAttendanceView() {
+    const p = $("kc-panel");
+    if (!p) return;
+    p.innerHTML = attendanceHTML();
+    applyPanelSearch(p);
+  }
+
+  function guestsHTML(manage) {
+    const g = S.guests || [];
+    if (!g.length) return "";
+    const rows = g.map((x, i) => `
+      <tr class="present" ${searchAttr(x, x.memberId)}>
+        <td>${i + 1}</td>
+        <td><b>${esc(x.fullName)}</b> <span class="kc-badge info">🤝 ${tr("ضيف", "Guest")}</span></td>
+        <td>${phoneHTML(x.phone, x.phone)}</td>
+        <td><span class="kc-badge">⛪ ${esc(x.homeChurchName)}</span></td>
+        <td>${esc(stageLabel(x.stage, x.grade))}</td>
+        <td>${manage ? `<button type="button" class="kc-toggle on" data-act="del-guest" data-m="${x.memberId}">✅ ${tr("إزالة", "Remove")}</button>` : `<span class="kc-badge ok">✅ ${tr("حاضر", "Present")}</span>`}</td>
+      </tr>`).join("");
+    return `<div class="kc-hint">🤝 ${tr("الضيوف: أعضاء من كنايس تانية. حضورهم متسجل هنا كضيف، ومش محسوب في افتقاد كنيستهم الأصلية.", "Guests: members of other churches. Recorded here as guests and not counted for their home church follow-up.")}</div>`
+      + table(["#", tr("الاسم", "Name"), tr("الموبايل", "Phone"), tr("كنيستهم", "Home church"), tr("المرحلة", "Stage"), tr("الحضور", "Attendance")], rows);
+  }
 
   function attendanceHTML() {
     const c = current();
     const s = S.sheet;
-    const manage = can("attendance", c);
+    const manage = can("attendance", current());
     const isSecretary = !isAdmin() && myKey(c) === SE;
     if (!s) return empty("✅", tr("لا توجد بيانات.", "No data."));
     const members = s.members || [];
@@ -827,14 +891,15 @@
         <div class="kc-stats">
           <span class="kc-badge ok">✅ ${s.presentCount}/${s.totalCount}</span>
           <span class="kc-badge info">📅 ${dayLabel(s.meetingDay)} ${esc(fmtTime(s.meetingTime))}</span>
+          ${manage ? `<button type="button" class="kc-btn primary" data-act="add-guest">🤝 ${tr("ضيف", "Guest")}</button>` : ""}
         </div>
       </div>`;
-    if (!members.length) return head + empty("✅", tr("لا يوجد أعضاء في القائمة.", "No members in the list."));
+    if (!members.length) return head + empty("✅", tr("لا يوجد أعضاء في القائمة.", "No members in the list.")) + guestsHTML(manage);
     const rows = members.map((m, i) => {
       const blocked = isSecretary && roleKey(m.role) === GA;
       const canToggle = manage && !blocked;
       return `
-      <tr class="${m.isPresent ? "present" : ""}">
+      <tr class="${m.isPresent ? "present" : ""}" ${searchAttr(m, m.memberId)}>
         <td>${i + 1}</td>
         <td><b>${esc(m.fullName)}</b></td>
         <td>${phoneHTML(m.phone, m.whatsAppPhone)}</td>
@@ -845,7 +910,7 @@
           : `<span class="kc-badge ${m.isPresent ? "ok" : ""}">${m.isPresent ? "✅ " + tr("حاضر", "Present") : "⬜ " + tr("غائب", "Absent")}</span>`}</td>
       </tr>`;
     }).join("");
-    return head + table(["#", tr("الاسم", "Name"), tr("الموبايل", "Phone"), tr("المرحلة", "Stage"), tr("الدور", "Role"), tr("الحضور", "Attendance")], rows);
+    return head + table(["#", tr("الاسم", "Name"), tr("الموبايل", "Phone"), tr("المرحلة", "Stage"), tr("الدور", "Role"), tr("الحضور", "Attendance")], rows) + guestsHTML(manage);
   }
 
   // 4) الافتقاد — تبويبات: المخدومين / الخدام / التقارير / حالة خدام الافتقاد
@@ -879,7 +944,7 @@
       </div>`;
     if (!S.followups.length) return head + empty("🙏", all ? tr("لا يوجد مخدومين في مجموعتك.", "No members in your group.") : tr("لا يوجد افتقاد.", "No follow-up needed."));
     const rows = S.followups.map((m) => `
-      <tr>
+      <tr ${searchAttr(m, m.memberId)}>
         <td><b>${esc(m.fullName)}</b></td>
         <td>${phoneHTML(m.phone, m.whatsAppPhone)}</td>
         <td>${waHTML(m.whatsAppPhone)}</td>
@@ -904,7 +969,7 @@
     if (!S.fuServants.length) return head + empty("🙏", tr("مفيش خدام محتاجين افتقاد.", "No servants need follow-up."));
     const rows = S.fuServants.map((x) => {
       const m = x.info || {};
-      return `<tr>
+      return `<tr ${searchAttr(m, m.memberId)}>
         <td><b>${esc(m.fullName)}</b></td>
         <td>${roleBadge(x.role)}</td>
         <td>${phoneHTML(m.phone, m.whatsAppPhone)}</td>
@@ -923,7 +988,7 @@
     const head = `<div class="kc-head"><span class="kc-badge info">📝 ${list.length}</span></div>`;
     if (!list.length) return head + empty("📝", tr("لا توجد تقارير لسه.", "No reports yet."));
     const rows = list.map((r) => `
-      <tr>
+      <tr data-search="${esc(searchKey({ fullName: r.memberName }, r.memberId) + " | " + searchKey({ fullName: r.reporterName }))}">
         <td>${esc(fmtDateTime(r.createdAt))}</td>
         <td><b>${esc(r.memberName)}</b><div class="kc-sub">${esc(roleLabel(r.memberRole))} · ${esc(stageLabel(r.memberStage))}</div></td>
         <td>${esc(r.reporterName || "—")}</td>
@@ -940,7 +1005,7 @@
     if (!list.length) return head + empty("🧑‍🏫", tr("لا يوجد خدام افتقاد.", "No follow-up servants."));
     const rows = list.map((s) => {
       const pct = s.absentCount ? Math.round((s.followedCount / s.absentCount) * 100) : 100;
-      return `<tr>
+      return `<tr ${searchAttr(s, s.memberId)}>
         <td><b>${esc(s.fullName)}</b></td>
         <td>${phoneHTML(s.phone)}</td>
         <td>${s.serviceStage != null ? esc(stageLabel(s.serviceStage)) : "—"}</td>
@@ -982,7 +1047,7 @@
       <div class="kc-head"><span class="kc-badge info">🤝 ${S.team.length}</span>${canRole ? `<button type="button" class="kc-btn primary" data-act="promote">＋ ${tr("تعيين من المخدومين", "Assign from members")}</button>` : ""}</div>`;
     if (!S.team.length) return head + empty("🤝", tr("لا يوجد خدام بعد.", "No team members yet."));
     const rows = S.team.map((m, i) => `
-      <tr>
+      <tr ${searchAttr(m, m.id)}>
         <td>${i + 1}</td>
         <td><b>${esc(m.fullName)}</b></td>
         <td>${phoneHTML(m.phone, m.whatsAppPhone)}</td>
@@ -1011,8 +1076,10 @@
         </div>
       </div>`;
     if (!S.groups.length) return head + empty("🗂", tr("لا توجد مجموعات.", "No groups yet."));
+    const groupKey = (g) => [searchKey({ fullName: g.followUpServantName }, g.followUpServantMemberId),
+      personText(...S.dir.filter((m) => String(m.followUpGroupId) === String(g.id)))].join(" | ");
     const rows = S.groups.map((g, i) => `
-      <tr>
+      <tr data-search="${esc(groupKey(g))}">
         <td>${i + 1}</td>
         <td><b>${esc(g.name)}</b></td>
         <td>${esc(stageLabel(g.stage, g.grade || 0))}</td>
@@ -1052,7 +1119,7 @@
     const head = manage ? `<div class="kc-head"><span></span><button type="button" class="kc-btn primary" data-act="add-event">＋ ${tr("إضافة إيفنت", "Add event")}</button></div>` : "";
     if (!S.events.length) return head + empty("📅", tr("لا توجد إيفنتس.", "No events yet."));
     return head + `<div class="kc-cards">${S.events.map((ev) => `
-      <article class="kc-church kc-event">
+      <article class="kc-church kc-event" data-search="${esc((ev.contacts || []).map((x) => x.value).join(" | "))}">
         <div class="kc-church-top">
           <span class="kc-church-ico">📅</span>
           <div><h3>${esc(ev.title)}</h3><small>${esc(fmtDateTime(ev.startsAt))}${ev.endsAt ? " → " + esc(fmtDateTime(ev.endsAt)) : ""}</small></div>
@@ -1075,7 +1142,7 @@
     const head = `<div class="kc-head"><span class="kc-badge info">✝ ${S.ameens.length}</span>${admin ? `<button type="button" class="kc-btn primary" data-act="assign-ameen">＋ ${tr("تعيين أمين", "Assign Ameen")}</button>` : ""}</div>`;
     if (!S.ameens.length) return head + empty("✝", tr("لا يوجد أمناء لهذه الكنيسة.", "No Ameens for this church."));
     const rows = S.ameens.map((a, i) => `
-      <tr>
+      <tr ${searchAttr(a, a.memberId)}>
         <td>${i + 1}</td>
         <td><b>${esc(a.fullName)}</b></td>
         <td>${phoneHTML(a.phone)}</td>
@@ -1095,7 +1162,7 @@
     const head = `<div class="kc-head"><span class="kc-badge info">⇄ ${reqs.length}</span></div>`;
     if (!reqs.length) return head + empty("⇄", tr("لا توجد طلبات نقل.", "No move requests."));
     const rows = reqs.map((m, i) => `
-      <tr>
+      <tr ${searchAttr(m, m.id)}>
         <td>${i + 1}</td>
         <td><b>${esc(m.fullName)}</b></td>
         <td>${phoneHTML(m.phone)}</td>
@@ -1176,31 +1243,62 @@
     bar.innerHTML = `<div class="kc-bar"><label for="kc-church-select">⛪ ${tr("الكنيسة", "Church")}</label>${selHTML('id="kc-church-select"', list.map((x) => ({ value: x.id, label: x.name })), c.id)}</div>`;
   }
 
-  /* بحث عام في أي صفحة: بيفلتر الصفوف/الكروت الظاهرة حسب النص */
+  /* بحث في كل الصفحات بالاسم / الإيميل / التليفون.
+     الأعضاء ليها بحثها الخاص، والإعدادات مفيهاش قوايم. */
   const SEARCH_OFF = new Set(["members", "settings"]);
-  const normQ = (x) => String(x || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي");
+  const DIR_VIEWS = new Set(["stages", "attendance", "followup", "groups", "team", "ameens"]);
+
+  // قايمة الأعضاء للبحث — للي ليه صلاحية يشوف الأعضاء بس
+  async function loadDirectory() {
+    S.dir = [];
+    const c = current();
+    if (!DIR_VIEWS.has(S.view) || !can("viewMembers", c)) return;
+    try { S.dir = (await api(`/Churches/${c.id}/members`)) || []; } catch {}
+  }
 
   function panelItems(panel) {
-    return Array.from(panel.querySelectorAll(".kc-table tbody tr, .kc-church"));
+    return Array.from(panel.querySelectorAll(".kc-table tbody tr, .kc-church"))
+      .filter((el) => !el.closest(".kc-people"));
+  }
+
+  // صفحة المراحل مفيهاش أسماء، فبنعرض نتايج الأشخاص تحت خانة البحث
+  function peopleResults(panel) {
+    const old = panel.querySelector(".kc-people");
+    if (old) old.remove();
+    if (S.view !== "stages" || !S.gq.trim()) return 0;
+    const found = S.dir.filter((m) => matches(personText(m), S.gq));
+    if (!found.length) return 0;
+    const rows = found.slice(0, 25).map((m) => `<tr>
+      <td><b>${esc(m.fullName)}</b></td>
+      <td>${esc(m.email || "—")}</td>
+      <td>${phoneHTML(m.phone, m.whatsAppPhone)}</td>
+      <td>${esc(stageLabel(m.stage, m.grade))}</td>
+    </tr>`).join("");
+    const box = document.createElement("div");
+    box.className = "kc-people";
+    box.innerHTML = `<div class="kc-count">${found.length} ${tr("شخص", "people")}${found.length > 25 ? tr(" (أول 25)", " (first 25)") : ""}</div>`
+      + table([tr("الاسم", "Name"), tr("الإيميل", "Email"), tr("الموبايل", "Phone"), tr("المرحلة", "Stage")], rows);
+    panel.querySelector(".kc-gsearch").insertAdjacentElement("afterend", box);
+    return found.length;
   }
 
   function filterPanel(panel) {
-    const q = normQ(S.gq).trim();
+    const q = S.gq.trim();
     const items = panelItems(panel);
     let shown = 0;
     items.forEach((el) => {
-      const ok = !q || normQ(el.textContent).includes(q);
+      const ok = matches(`${el.textContent} | ${el.dataset.search || ""}`, q);
       el.classList.toggle("kc-hide", !ok);
       if (ok) shown++;
     });
+    shown += peopleResults(panel);
     let no = panel.querySelector(".kc-nores");
     if (q && items.length && !shown) {
       if (!no) {
         no = document.createElement("div");
         no.className = "kc-nores";
         no.textContent = "🔍 " + tr("مفيش نتايج للبحث.", "No results.");
-        const box = panel.querySelector(".kc-gsearch");
-        box.insertAdjacentElement("afterend", no);
+        panel.querySelector(".kc-gsearch").insertAdjacentElement("afterend", no);
       }
     } else if (no) no.remove();
   }
@@ -1209,9 +1307,12 @@
     if (SEARCH_OFF.has(S.view)) return;
     if (!panelItems(panel).length) return;
     if (!panel.querySelector("#kc-gsearch")) {
+      const hint = S.view === "churches" ? tr("بحث باسم الكنيسة أو المدينة...", "Search church name or city...")
+        : S.view === "events" ? tr("بحث بالعنوان / المكان / رقم الحجز...", "Search title / location / booking phone...")
+        : tr("بحث بالاسم / الإيميل / التليفون", "Search name / email / phone");
       const box = document.createElement("div");
       box.className = "kc-gsearch";
-      box.innerHTML = `<input type="search" id="kc-gsearch" class="kc-search" autocomplete="off" placeholder="🔍 ${tr("بحث في الصفحة...", "Search this page...")}" value="${esc(S.gq)}">`;
+      box.innerHTML = `<input type="search" id="kc-gsearch" class="kc-search" autocomplete="off" placeholder="🔍 ${hint}" value="${esc(S.gq)}">`;
       panel.prepend(box);
     }
     filterPanel(panel);
@@ -1225,6 +1326,7 @@
     panel.innerHTML = `<div class="kc-loading">${tr("جاري التحميل...", "Loading...")}</div>`;
     try {
       if (S.view !== "churches") await loadStageCfg(current().id);
+      await loadDirectory();
       const html = await PANELS[S.view]();
       if (my === S.seq) { panel.innerHTML = html; applyPanelSearch(panel); }
     } catch (err) {
@@ -1386,8 +1488,8 @@
     const cur = g ? findStage(g.stage) : findStage(S.gr.stage);
     const servantOpts = (stageV) => [{ value: "", label: tr("— بدون —", "— none —") }].concat(
       fus.filter((t) => stageV !== "" && stageV != null && (t.serviceStages || []).some((x) => (findStage(x) || {}).v === Number(stageV)))
-        .map((t) => ({ value: t.id, label: t.fullName })));
-    const optsHTML = (opts, sel) => opts.map((o) => `<option value="${esc(o.value)}" ${String(o.value) === String(sel) ? "selected" : ""}>${esc(o.label)}</option>`).join("");
+        .map((t) => ({ value: t.id, label: t.fullName, search: personText(t) })));
+    const optsHTML = (opts, sel) => opts.map((o) => `<option value="${esc(o.value)}" ${String(o.value) === String(sel) ? "selected" : ""} data-search="${esc(o.search || "")}">${esc(o.label)}</option>`).join("");
     const initServant = g && g.followUpServantMemberId != null ? g.followUpServantMemberId : "";
     const gradeOpts = (stageV) => {
       const n = stageV !== "" && stageV != null ? gradesOf(Number(stageV)) : 0;
@@ -1435,16 +1537,26 @@
     ]);
     const inGroup = new Set((mine || []).map((x) => x.id));
     const avail = (pool || []).filter((x) => !inGroup.has(x.id) && (!g.grade || Number(x.grade) === Number(g.grade)));
+    const liAttr = (m) => `data-search="${esc(personText(m, (pool || []).find((x) => x.id === m.id) || {}))}"`;
     const html = `
       <div class="kc-gm">
+        ${(mine || []).length || avail.length ? `<input type="search" class="kc-search" data-gm-search autocomplete="off" placeholder="🔍 ${tr("بحث بالاسم / الإيميل / التليفون", "Search name / email / phone")}" style="margin-bottom:10px">` : ""}
         <h4>${tr("أعضاء المجموعة", "Group members")} (${(mine || []).length})</h4>
-        ${(mine || []).length ? `<ul class="kc-gm-list">${mine.map((m) => `<li><span><b>${esc(m.fullName)}</b> <small>${esc(m.phone || "")}</small></span><button type="button" class="kc-mini danger" data-gm-remove="${m.id}">✕ ${tr("إزالة", "Remove")}</button></li>`).join("")}</ul>` : `<div class="kc-sub">${tr("المجموعة فاضية.", "The group is empty.")}</div>`}
+        ${(mine || []).length ? `<ul class="kc-gm-list">${mine.map((m) => `<li ${liAttr(m)}><span><b>${esc(m.fullName)}</b> <small>${esc(m.phone || "")}</small></span><button type="button" class="kc-mini danger" data-gm-remove="${m.id}">✕ ${tr("إزالة", "Remove")}</button></li>`).join("")}</ul>` : `<div class="kc-sub">${tr("المجموعة فاضية.", "The group is empty.")}</div>`}
         <h4>${tr("إضافة مخدومين", "Add members")} (${avail.length})</h4>
-        ${avail.length ? `<ul class="kc-gm-list">${avail.map((m) => `<li><label class="kc-check"><input type="checkbox" value="${m.id}" data-gm-pick><span><b>${esc(m.fullName)}</b> <small>${esc(stageLabel(m.stage, m.grade))}</small></span></label>${m.followUpGroupId != null ? `<span class="kc-badge warn">${tr("في مجموعة أخرى", "In another group")}</span>` : ""}</li>`).join("")}</ul>
+        ${avail.length ? `<ul class="kc-gm-list">${avail.map((m) => `<li ${liAttr(m)}><label class="kc-check"><input type="checkbox" value="${m.id}" data-gm-pick><span><b>${esc(m.fullName)}</b> <small>${esc(stageLabel(m.stage, m.grade))}</small></span></label>${m.followUpGroupId != null ? `<span class="kc-badge warn">${tr("في مجموعة أخرى", "In another group")}</span>` : ""}</li>`).join("")}</ul>
         <div class="kc-actions"><button type="button" class="kc-btn primary" data-gm-add>＋ ${tr("إضافة المحدّدين", "Add selected")}</button></div>` : `<div class="kc-sub">${tr("مفيش مخدومين متاحين في المرحلة دي.", "No available members in this stage.")}</div>`}
       </div>`;
     openInfo({ title: g.name, sub: stageLabel(g.stage, g.grade || 0), html });
     const modal = $("kc-modal");
+    const gmSearch = modal.querySelector("[data-gm-search]");
+    if (gmSearch) {
+      gmSearch.addEventListener("input", () => {
+        modal.querySelectorAll(".kc-gm-list li").forEach((li) => {
+          li.style.display = matches(`${li.textContent} | ${li.dataset.search || ""}`, gmSearch.value) ? "" : "none";
+        });
+      });
+    }
     modal.addEventListener("click", async (e) => {
       const rm = e.target.closest("[data-gm-remove]");
       const add = e.target.closest("[data-gm-add]");
@@ -1842,7 +1954,48 @@
         const q = new URLSearchParams({ date: S.att.date });
         if (S.att.stage !== "") q.set("stage", S.att.stage);
         S.sheet = await api(`/Churches/${c.id}/attendance?${q}`);
-        $("kc-panel").innerHTML = attendanceHTML();
+        refreshAttendanceView();
+      } catch (err) { b.disabled = false; throw err; }
+    },
+
+    // ضيف من كنيسة تانية: بحث بخانة واحدة (اسم / تليفون / إيميل) وبعدين اختيار الشخص
+    "add-guest": async () => {
+      const c = current();
+      openModal({
+        title: tr("تسجيل ضيف من كنيسة تانية", "Register a guest from another church"),
+        sub: tr("ابحث بالاسم أو رقم التليفون أو الإيميل", "Search by name, phone or email"),
+        submitLabel: tr("بحث", "Search"),
+        fields: [
+          { name: "q", label: tr("الاسم / التليفون / الإيميل", "Name / phone / email"), type: "text", required: true, maxlength: 80 }
+        ],
+        onSubmit: async (v) => {
+          const q = new URLSearchParams({ q: (v.q || "").trim(), date: S.att.date });
+          const res = (await api(`/Churches/${c.id}/attendance/guests/search?${q}`)) || [];
+          if (!res.length) throw new Error(tr("مفيش حد بالبيانات دي مسجل في كنايس تانية.", "No one with these details is registered in another church."));
+          const firstFree = res.find((r) => !r.alreadyPresent);
+          setTimeout(() => openModal({
+            title: tr("اختار الضيف", "Pick the guest"), submitLabel: tr("تسجيل كضيف", "Register as guest"),
+            fields: [{ name: "id", label: tr("الشخص (الاسم — التليفون — الإيميل — كنيسته)", "Person (name — phone — email — home church)"), type: "select", required: true,
+              value: firstFree ? firstFree.memberId : "",
+              options: res.map((r) => ({ value: r.memberId, label: `${r.fullName} — ${r.phone || "—"}${r.email ? " — " + r.email : ""} — ⛪ ${r.homeChurchName}${r.alreadyPresent ? " ✓" : ""}` })) }],
+            onSubmit: async (w) => {
+              await api(`/Churches/${c.id}/attendance/guests/${w.id}?date=${encodeURIComponent(S.att.date)}`, { method: "PUT" });
+              say(tr("تم تسجيل الضيف ✓", "Guest registered ✓"));
+              await loadGuests(c);
+              refreshAttendanceView();
+            }
+          }), 0);
+        }
+      });
+    },
+
+    "del-guest": async (b) => {
+      const c = current();
+      b.disabled = true;
+      try {
+        await api(`/Churches/${c.id}/attendance/guests/${b.dataset.m}?date=${encodeURIComponent(S.att.date)}`, { method: "DELETE" });
+        await loadGuests(c);
+        refreshAttendanceView();
       } catch (err) { b.disabled = false; throw err; }
     },
 
@@ -1891,7 +2044,7 @@
       const stageV = (m) => (findStage(m.stage) || {}).v;
       const present = MAIN.filter((s) => list.some((m) => stageV(m) === s.v));
       const memberOpts = (sv) => [{ value: "", label: sv === "" ? tr("اختر المرحلة أولاً", "Select a stage first") : tr("اختر العضو", "Select member") }]
-        .concat(list.filter((m) => String(stageV(m)) === String(sv)).map((m) => ({ value: m.id, label: `${m.fullName} — ${stageLabel(m.stage, m.grade)}` })));
+        .concat(list.filter((m) => String(stageV(m)) === String(sv)).map((m) => ({ value: m.id, label: `${m.fullName} — ${stageLabel(m.stage, m.grade)}`, search: personText(m) })));
       openModal({
         title: tr("تعيين خادم", "Assign team member"), sub: c.name,
         fields: [
@@ -1902,7 +2055,7 @@
         ],
         onOpen: (form) => {
           const ps = form.elements.pstage, ms = form.elements.memberId;
-          const fill = () => { ms.innerHTML = memberOpts(ps.value).map((o) => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join(""); };
+          const fill = () => { ms.innerHTML = memberOpts(ps.value).map((o) => `<option value="${esc(o.value)}" data-search="${esc(o.search || "")}">${esc(o.label)}</option>`).join(""); };
           ps.addEventListener("change", fill);
           fill();
         },
@@ -2104,7 +2257,10 @@
   }
 
 
-  /* ---------------- Custom dropdowns (replace the native select popup) ---------------- */
+  /* ---------------- Custom dropdowns (replace the native select popup) ----------------
+     القوايم الطويلة (أكتر من 8 اختيارات) فيها خانة بحث جوه القايمة نفسها. */
+  const SELECT_SEARCH_MIN = 8;
+
   function enhanceSelect(sel) {
     if (sel.dataset.kcx) return;
     sel.dataset.kcx = "1";
@@ -2118,7 +2274,18 @@
     const list = dd.querySelector(".kcx-list");
     if (sel.style.marginTop) dd.style.marginTop = sel.style.marginTop;
 
-    const close = () => { dd.classList.remove("open"); btn.setAttribute("aria-expanded", "false"); list.style.cssText = ""; };
+    let searchInp = null;
+    const applySearch = () => {
+      if (!searchInp) return;
+      list.querySelectorAll(".kcx-opt").forEach((it) => { it.style.display = matches(`${it.textContent} | ${it.dataset.s || ""}`, searchInp.value) ? "" : "none"; });
+      list.querySelectorAll(".kcx-grp").forEach((g) => {
+        let n = g.nextElementSibling, any = false;
+        while (n && !n.classList.contains("kcx-grp")) { if (n.style.display !== "none") any = true; n = n.nextElementSibling; }
+        g.style.display = any ? "" : "none";
+      });
+    };
+
+    const close = () => { dd.classList.remove("open"); btn.setAttribute("aria-expanded", "false"); list.style.cssText = ""; if (searchInp) { searchInp.value = ""; applySearch(); } };
     const open = () => {
       document.querySelectorAll(".kcx.open").forEach((x) => { if (x !== dd) x.classList.remove("open"); });
       dd.classList.add("open");
@@ -2131,11 +2298,27 @@
       list.style.cssText = `position:fixed;left:${r.left}px;width:${r.width}px;max-height:${maxH}px;` + (up ? `bottom:${window.innerHeight - r.top + 6}px;` : `top:${r.bottom + 6}px;`);
       const cur = list.querySelector(".sel");
       if (cur) cur.scrollIntoView({ block: "nearest" });
+      // على الكمبيوتر نركّز على خانة البحث. على الموبايل منركّزش عشان الكيبورد ميغطيش القايمة.
+      if (searchInp && !(window.matchMedia && window.matchMedia("(pointer: coarse)").matches)) searchInp.focus();
     };
 
     const build = () => {
       dd.style.display = sel.style.display === "none" ? "none" : "";
+      const keepQ = searchInp ? searchInp.value : "";
       list.innerHTML = "";
+      searchInp = null;
+      if (sel.options.length > SELECT_SEARCH_MIN) {
+        searchInp = document.createElement("input");
+        searchInp.type = "search";
+        searchInp.className = "kcx-search";
+        searchInp.autocomplete = "off";
+        searchInp.placeholder = "🔍 " + tr("بحث...", "Search...");
+        searchInp.value = keepQ;
+        searchInp.style.cssText = "position:sticky;top:0;z-index:2;display:block;width:100%;box-sizing:border-box;padding:9px 12px;border:0;border-bottom:1px solid rgba(128,128,128,.35);background:inherit;color:inherit;font:inherit;outline:none";
+        searchInp.addEventListener("input", applySearch);
+        searchInp.addEventListener("click", (e) => e.stopPropagation());
+        list.appendChild(searchInp);
+      }
       let selected = null;
       Array.from(sel.children).forEach((ch) => {
         const add = (o, parent) => {
@@ -2143,6 +2326,7 @@
           it.className = "kcx-opt" + (o.value === "" ? " ph" : "") + (o.selected ? " sel" : "");
           it.setAttribute("role", "option");
           it.dataset.v = o.value;
+          it.dataset.s = o.dataset.search || "";
           it.textContent = o.textContent;
           if (o.selected) selected = o;
           parent.appendChild(it);
@@ -2159,6 +2343,7 @@
       val.textContent = o ? o.textContent : "";
       dd.classList.toggle("empty", !o || o.value === "");
       btn.disabled = sel.disabled;
+      applySearch();
     };
     build();
 
@@ -2212,9 +2397,11 @@
   document.addEventListener("click", (e) => {
     document.querySelectorAll(".kcx.open").forEach((d) => { if (!d.contains(e.target) && d._close) d._close(); });
   });
-  window.addEventListener("resize", () => document.querySelectorAll(".kcx.open").forEach((d) => d._close && d._close()));
+  // فتح كيبورد الموبايل بيعمل resize/scroll — منقفلش القايمة وإحنا بنكتب في بحثها
+  const typingInList = () => !!(document.activeElement && document.activeElement.classList.contains("kcx-search"));
+  window.addEventListener("resize", () => { if (!typingInList()) document.querySelectorAll(".kcx.open").forEach((d) => d._close && d._close()); });
   document.addEventListener("scroll", (e) => {
-    if (e.target && e.target.closest && e.target.closest(".kcx-list")) return;
+    if (typingInList() || (e.target && e.target.closest && e.target.closest(".kcx-list"))) return;
     document.querySelectorAll(".kcx.open").forEach((d) => d._close && d._close());
   }, true);
   enhanceAll();
