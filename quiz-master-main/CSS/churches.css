@@ -1209,3 +1209,35 @@ html[data-theme="dark"] .kc-warn-note, [data-theme="dark"] .kc-warn-note { backg
 
 .kc-danger-btn { color: #dc2626 !important; border-color: #fecaca !important; }
 .kc-danger-btn:hover { background: #fef2f2 !important; }
+/* ---- بحث جوه القوايم الطويلة ---- */
+.kcx-list .kcx-search,
+.kc-form .kcx-list .kcx-search {
+  position: sticky;
+  top: -6px;
+  z-index: 2;
+  display: block;
+  box-sizing: border-box;
+  height: 38px;
+  margin: -6px -6px 6px;
+  width: calc(100% + 12px);
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 1px solid #e2e8f0;
+  border-radius: 14px 14px 0 0;
+  background: #fff;
+  color: #0b1e36;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  outline: none;
+  box-shadow: none;
+}
+.kcx-list .kcx-search:focus { box-shadow: none; background: #fff; }
+
+html[data-theme="dark"] .kcx-list .kcx-search,
+[data-theme="dark"] .kcx-list .kcx-search,
+html[data-theme="dark"] .kc-form .kcx-list .kcx-search {
+  background: #0f2240;
+  border-bottom-color: #24406b;
+  color: #e5edf7;
+}

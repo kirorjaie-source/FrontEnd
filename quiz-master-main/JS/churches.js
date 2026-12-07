@@ -2248,7 +2248,6 @@
         searchInp.autocomplete = "off";
         searchInp.placeholder = "🔍 " + tr("بحث...", "Search...");
         searchInp.value = keepQ;
-        searchInp.style.cssText = "position:sticky;top:0;z-index:2;display:block;width:100%;box-sizing:border-box;padding:9px 12px;border:0;border-bottom:1px solid rgba(128,128,128,.35);background:inherit;color:inherit;font:inherit;outline:none";
         searchInp.addEventListener("input", applySearch);
         searchInp.addEventListener("click", (e) => e.stopPropagation());
         list.appendChild(searchInp);
