@@ -863,21 +863,23 @@
         </div>
       </div>`;
     if (!members.length) return head + empty("✅", tr("لا يوجد أعضاء في القائمة.", "No members in the list.")) + guestsHTML(manage);
-    const rows = members.map((m, i) => {
-      const blocked = isSecretary && roleKey(m.role) === GA;
-      const canToggle = manage && !blocked;
-      return `
-      <tr class="${m.isPresent ? "present" : ""}">
-        <td>${i + 1}</td>
-        <td><b>${esc(m.fullName)}</b></td>
-        <td>${phoneHTML(m.phone, m.whatsAppPhone)}</td>
-        <td>${esc(stageLabel(m.stage, m.grade))}</td>
-        <td>${roleBadge(m.role)}</td>
-        <td>${canToggle
-          ? `<button type="button" class="kc-toggle ${m.isPresent ? "on" : ""}" data-act="toggle-att" data-m="${m.memberId}">${m.isPresent ? "✅ " + tr("حاضر", "Present") : "⬜ " + tr("غائب", "Absent")}</button>`
-          : `<span class="kc-badge ${m.isPresent ? "ok" : ""}">${m.isPresent ? "✅ " + tr("حاضر", "Present") : "⬜ " + tr("غائب", "Absent")}</span>`}</td>
-      </tr>`;
-    }).join("");
+  const rows = members.map((m, i) => {
+  const blocked = isSecretary && roleKey(m.role) === GA;
+  const away = !!m.presentElsewhere;          // حاضر كضيف في مكان تاني
+  const canToggle = manage && !blocked && !away;
+  const present = m.isPresent;
+  return `
+  <tr class="${present ? "present" : ""}">
+    <td>${i + 1}</td>
+    <td><b>${esc(m.fullName)}</b></td>
+    <td>${phoneHTML(m.phone, m.whatsAppPhone)}</td>
+    <td>${esc(stageLabel(m.stage, m.grade))}</td>
+    <td>${roleBadge(m.role)}</td>
+    <td>${canToggle
+      ? `<button type="button" class="kc-toggle ${present ? "on" : ""}" data-act="toggle-att" data-m="${m.memberId}">${present ? "✅ " + tr("حاضر", "Present") : "⬜ " + tr("غائب", "Absent")}</button>`
+      : `<span class="kc-badge ${present ? "ok" : ""}">${present ? "✅ " + tr("حاضر", "Present") : "⬜ " + tr("غائب", "Absent")}</span>`}</td>
+  </tr>`;
+}).join("");
     return head + table(["#", tr("الاسم", "Name"), tr("الموبايل", "Phone"), tr("المرحلة", "Stage"), tr("الدور", "Role"), tr("الحضور", "Attendance")], rows) + guestsHTML(manage);
   }
 
